@@ -21,6 +21,7 @@ const DEF = {
   settings: { schema: 1, sound: true, haptics: true, reduceMotion: false, colorblind: false, eyes: true },
   custom: [],
   stats: { schema: 1, shares: 0, challengesOpened: 0, linksBroken: 0 },
+  install: { schema: 1, dismissed: false, installed: false },
   draft: null,
   run: null,
 };

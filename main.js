@@ -1,4 +1,4 @@
-// Vamoose v0.2.0 — uygulama: ekranlar, ilerleme, günlük, linkler, paylaşım.
+// Vamoose v0.2.1 — uygulama: ekranlar, ilerleme, günlük, linkler, paylaşım.
 import { decodeLink, encodeResult, ERR_TR } from "./codec.js";
 import { colorize } from "./generator.js";
 import { dayNumber, weekdayOf, generateDaily } from "./daily.js";
@@ -55,6 +55,9 @@ class App {
     });
     $("ds-seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) this.renderDailyShare(+b.dataset.cb === 1); });
     window.addEventListener("popstate", () => this.back());
+    this.deferredInstall = null;
+    window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); this.deferredInstall = e; this.renderInstallCard(); });
+    window.addEventListener("appinstalled", () => { store.update("install", v => { v.installed = true; }); this.deferredInstall = null; this.renderInstallCard(); if (!$("sheet").hidden && this._installOpen) this.closeSheet(); });
     this._ignore = 0;
     window.addEventListener("hashchange", () => this.openHash());
   }
@@ -84,7 +87,7 @@ class App {
     this.screen = name;
     document.querySelectorAll(".screen").forEach(s => s.classList.toggle("on", s.id === "s-" + name));
     this.closeSheet(true);
-    if (name === "home") this.renderHome();
+    if (name === "home") { this.renderHome(); this.renderInstallCard(); }
     if (name === "game") requestAnimationFrame(() => this.game.fit());
     this.syncTrap();
   }
@@ -137,6 +140,9 @@ class App {
       case "mylevels": this.renderMine(); this.show("list"); break;
       case "leave-game": if (this.isMidLevel()) this.confirmLeave(); else this.goParent(); break;
       case "close-sheet": this.closeSheet(); break;
+      case "install": this.installNow(); break;
+      case "install-steps": this.openInstallSteps(); break;
+      case "install-dismiss": store.update("install", v => { v.dismissed = true; }); this.renderInstallCard(); this.toast("Ayarlar’dan istediğin zaman ekleyebilirsin"); break;
     }
   }
   toast(msg, ms = 1800) {
@@ -491,10 +497,39 @@ class App {
   // ---------- alt sayfa ----------
   openSheet(html) { $("sheet-body").innerHTML = html; $("sheet").hidden = false; this.syncTrap(); }
   closeSheet(quiet) { if ($("sheet").hidden) return; $("sheet").hidden = true; if (!quiet) this.syncTrap(); }
+  isStandalone() { return (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true; }
+  renderInstallCard() {
+    const el = $("home-install"); if (!el) return;
+    const st = store.get("install");
+    el.hidden = this.isStandalone() || st.installed || st.dismissed;
+  }
+  async installNow() {
+    const p = this.deferredInstall;
+    if (!p) { this.openInstallSteps(); return; }
+    this.deferredInstall = null;
+    try { p.prompt(); const r = await p.userChoice; if (r && r.outcome === "accepted") store.update("install", v => { v.installed = true; }); } catch { this.openInstallSteps(); }
+    this.renderInstallCard();
+  }
+  openInstallSteps(plat) {
+    plat = plat || (/iphone|ipad|ipod/i.test(navigator.userAgent) ? "ios" : "android");
+    const ios = plat === "ios";
+    const done = this.isStandalone() ? `<p class="small" style="color:var(--brand)"><b>Tamam:</b> Vamoose şu an ana ekrandan açık.</p>` : "";
+    const steps = ios
+      ? `<ol class="steps"><li>Bu sayfayı <b>Safari</b>’de aç.</li><li>Alttaki <b>Paylaş</b> düğmesine dokun.</li><li>Listeyi kaydır, <b>Ana Ekrana Ekle</b>’yi seç.</li><li>Sağ üstte <b>Ekle</b>’ye dokun.</li></ol>`
+      : `${this.deferredInstall ? `<button class="btn primary block" data-act="install">Oyunu yükle</button><p class="cap muted">Düğme çalışmazsa aşağıdaki adımları izle.</p>` : ""}
+         <ol class="steps"><li>Bu sayfayı <b>Chrome</b> ya da <b>Brave</b>’de aç.</li><li>Köşedeki <b>⋮</b> menüye dokun.</li><li><b>Uygulamayı yükle</b> ya da <b>Ana ekrana ekle</b>’yi seç.</li><li>Açılan pencerede <b>Yükle</b> / <b>Ekle</b>’ye dokun.</li></ol>`;
+    this.openSheet(`<div class="sheet-h"><div class="h2">Ana ekrana ekle</div><button class="icon-btn" aria-label="Kapat" data-act="close-sheet"><svg><use href="#i-close"/></svg></button></div>
+      ${done}<div class="seg2" role="tablist"><button class="btn ${ios ? "on" : ""}" data-plat="ios" role="tab" aria-selected="${ios}">iPhone</button><button class="btn ${!ios ? "on" : ""}" data-plat="android" role="tab" aria-selected="${!ios}">Android</button></div>
+      ${steps}<p class="cap muted">Ana ekrandan açınca tam ekran olur, internetsiz de oynarsın.</p>`);
+    this._installOpen = true;
+    $("sheet-body").onclick = (e) => { const b = e.target.closest("[data-plat]"); if (b) this.openInstallSteps(b.dataset.plat); };
+  }
   openSettings() {
+    this._installOpen = false;
     const s = store.get("settings"), save = store.get("save");
     const T = (k, label) => `<button class="toggle" role="switch" aria-checked="${!!s[k]}" data-k="${k}"><span>${label}</span><span class="sw"></span></button>`;
     this.openSheet(`<div class="sheet-h"><div class="h2">Ayarlar</div><button class="icon-btn" aria-label="Kapat" data-act="close-sheet"><svg><use href="#i-close"/></svg></button></div>
+      ${this.isStandalone() ? "" : `<button class="toggle" data-act="install-steps"><span>Ana ekrana ekle</span><svg style="width:20px;height:20px;transform:rotate(180deg);color:var(--text-3)"><use href="#i-back"/></svg></button>`}
       ${T("sound", "Ses")}${T("haptics", "Titreşim")}${T("eyes", "Ok gözleri")}${T("colorblind", "Renk körlüğü modu")}${T("reduceMotion", "Hareketi azalt")}
       <label class="small muted" for="set-name">Adın (düello linkinde görünür, en fazla 12 harf)</label>
       <input class="field" id="set-name" maxlength="12" autocomplete="off" placeholder="İsteğe bağlı">
@@ -502,7 +537,7 @@ class App {
     $("set-name").value = save.name || "";
     $("set-name").oninput = (e) => store.update("save", v => { v.name = e.target.value.trim().slice(0, 12); });
     $("sheet-body").onclick = (e) => {
-      const b = e.target.closest(".toggle"); if (!b) return;
+      const b = e.target.closest(".toggle[data-k]"); if (!b) return;
       const k = b.dataset.k;
       const v = store.update("settings", x => { x[k] = !x[k]; });
       b.setAttribute("aria-checked", !!v[k]);

@@ -1,5 +1,5 @@
 // Vamoose servis çalışanı: tüm dosyaları önbelleğe alır, çevrimdışı oynanır. Sürüm değişince yenilenir.
-const VERSION = "vamoose-v0.2.0";
+const VERSION = "vamoose-v0.2.1";
 const FILES = ["./", "index.html", "style.css", "main.js", "game.js", "board.js", "creator.js", "share.js", "store.js", "fx.js", "config.js",
   "levels.json", "dailies.json", "manifest.webmanifest", "NotoSans-VF.woff2", "NotoSansMono-VF.woff2", "icon-192.png", "icon-512.png", "icon-maskable.png",
   "rules.js", "solver.js", "solver-worker.js", "verify.js", "codec.js", "generator.js", "daily.js", "calibrate.js"];

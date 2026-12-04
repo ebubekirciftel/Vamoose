@@ -212,13 +212,13 @@ export class Board {
       { duration: dur, easing: "cubic-bezier(.5,0,.9,.4)", fill: "forwards" });
     anim.onfinish = () => g.remove();
   }
-  // Ayna yolu: ok, gerçek bükülmüş yol boyunca kayar (aynaya kadar gider, 90° döner, devam eder).
+  // Tüm çıkışlar (düz, kıvrık, aynalı): ok, gerçek bükülmüş yol boyunca kayar (aynaya kadar gider, 90° döner, devam eder).
   // Yılan gibi: gövde kafayı izler. Her karede yalnızca birkaç özniteliği günceller (12x12'de hafif).
   // Dönüş: ok yoldaysa true; ayna yoksa false (çağıran düz animasyonu kullanır).
   animateExitPath(id, rayCells, reduce) {
     const L = this.L, w = L.w, a = L.arrows[id];
     const mir = new Map((L.floor || []).map(f => [f.cell, f.orient]));
-    if (reduce || !rayCells.some(c => mir.has(c))) return false;
+    if (reduce) return false;   // azaltılmış hareket: animateExit hızlı solma yapar
     const g0 = this.groups.get(id); if (!g0) return false;
     this.groups.delete(id); if (this.hintId === id) this.hintId = null;
     g0.remove();
@@ -251,11 +251,11 @@ export class Board {
     const eyes = this.opts.eyes !== false ? el("g", {}, g) : null;
     if (eyes) [1, -1].forEach(sg => { el("ellipse", { cx: -8, cy: 13 * sg, rx: 10, ry: 10, fill: "#fff" }, eyes); el("circle", { cx: -5, cy: 13 * sg, r: 5, fill: "#0b1328" }, eyes); });
     const cells = rayCells.length + a.cells.length + 1;
-    const dur = (Math.min(620, 220 + 26 * cells)) * (Board.timeScale || 1);
+    const dur = Math.min(450, 250 + 8 * cells) * (Board.timeScale || 1);
     const t0 = performance.now();
     const frame = (now) => {
       const k = Math.min(1, (now - t0) / dur);
-      const e = k * k * (3 - 2 * k) * 0.35 + k * k * 0.65;   // ease-in ağırlıklı
+      const e = k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k);   // yumuşak gir-çık (sürekli hız)
       const hd = headD + (total - headD) * e;
       const head = at(hd), tail = Math.max(0, hd - bodyLen);
       const list = [at(tail)];
@@ -263,10 +263,12 @@ export class Board {
       const hp = at(hd); list.push({ x: hp.x + hp.ux * 10, y: hp.y + hp.uy * 10 });
       const str = list.map(p => p.x.toFixed(1) + "," + p.y.toFixed(1)).join(" ");
       for (const n of [shadow, body, shine, pat]) if (n) n.setAttribute("points", str);
-      const ux = head.ux, uy = head.uy, px = -uy, py = ux, tx = head.x + ux * 40, ty = head.y + uy * 40;
+      const ah = at(hd - 18), bh = at(hd + 18); let ux = ah.ux + bh.ux, uy = ah.uy + bh.uy; const um = Math.hypot(ux, uy) || 1; ux /= um; uy /= um;   // köşede kafa yumuşak döner
+      const px = -uy, py = ux, tx = head.x + ux * 40, ty = head.y + uy * 40;
       tipEl.setAttribute("d", `M${tx} ${ty} L${head.x + ux * 8 + px * 36} ${head.y + uy * 8 + py * 36} L${head.x + ux * 8 - px * 36} ${head.y + uy * 8 - py * 36}Z`);
       if (eyes) eyes.setAttribute("transform", `translate(${head.x},${head.y}) matrix(${ux},${uy},${-uy},${ux},0,0)`);
-      g.setAttribute("opacity", k > 0.8 ? ((1 - k) / 0.2).toFixed(2) : "1");
+      const edge = cum[pts.length - 2], over = hd - edge;   // kafa tahtadan ne kadar çıktı
+      g.setAttribute("opacity", over > bodyLen + S * 0.5 ? Math.max(0, 1 - (over - bodyLen - S * 0.5) / (S * 1.5)).toFixed(2) : "1");
       if (k < 1 && g.isConnected) requestAnimationFrame(frame); else g.remove();
     };
     requestAnimationFrame(frame);
