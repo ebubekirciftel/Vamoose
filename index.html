@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b1328">
+<meta name="description" content="Vamoose: oka dokun, yolu açıksa kaçar. Reklamsız bulmaca, linkle arkadaşına bölüm gönder.">
+<title>Vamoose</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preload" href="NotoSans-VF.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.2 5.3 3.1 1.7-1.9 3.2-3.1 5.3-3.1 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z" fill="var(--heart)"/><path d="M7 7.5c-1.4.2-2.4 1.4-2.3 2.9" stroke="#fff" stroke-width="1.6" stroke-linecap="round" fill="none" opacity=".55"/></symbol>
+  <symbol id="i-heart-broken" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.2 5.3 3.1 1.7-1.9 3.2-3.1 5.3-3.1 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z" fill="var(--heart-empty)"/><path d="M12 7.6 10.2 11l2.6 1.6-1.6 3.6" stroke="var(--bg)" stroke-width="1.8" fill="none" stroke-linejoin="round"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7H4V2M4.5 7A8.5 8.5 0 1 1 3.6 14" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-hint" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linejoin="round"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-build" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linejoin="round"/></symbol>
+  <symbol id="i-duel" viewBox="0 0 24 24"><path d="M4 4l9 9M4 4v4M4 4h4M20 4l-9 9M20 4v4M20 4h-4M7 14l-3 3 3 3 3-3M17 14l3 3-3 3-3-3" stroke="currentColor" stroke-width="2.1" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 22c4 0 7-2.8 7-7 0-4.5-4-6.5-4.5-11-2.6 1.6-4.3 4.2-4.3 6.6C8.9 9.6 8.2 8.5 8 7c-2 1.8-3 4.5-3 7 0 4.4 3 8 7 8z" fill="var(--brand)"/><path d="M12 22c-1.9 0-3.2-1.4-3.2-3.3 0-2 1.6-3 2.2-5 1.6 1 3.9 2.7 3.9 5 0 1.9-1 3.3-2.9 3.3z" fill="#fff3d6"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2" fill="none"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z" fill="var(--brand)" stroke="#fff3d6" stroke-width="1" stroke-linejoin="round"/></symbol>
+  <symbol id="i-star-off" viewBox="0 0 24 24"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z" fill="var(--surface-2)" stroke="var(--stroke)" stroke-width="1" stroke-linejoin="round"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" stroke="currentColor" stroke-width="2.2" fill="none"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="var(--ok)"/><path d="M7 12.5l3.2 3.2L17 9" stroke="#06261a" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-bad" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="var(--bad)"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="#2b0509" stroke-width="2.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-unk" viewBox="0 0 24 24"><path d="M12 2.5l10 17.5H2z" fill="var(--warn)" stroke="var(--warn)" stroke-width="2" stroke-linejoin="round"/><path d="M12 9v5M12 16.8v.4" stroke="#2b2100" stroke-width="2.6" stroke-linecap="round"/></symbol>
+  <symbol id="t-arrow" viewBox="0 0 24 24"><path d="M3 12h12" stroke="var(--a3)" stroke-width="6" stroke-linecap="round"/><path d="M14 5l8 7-8 7z" fill="var(--a3)"/></symbol>
+  <symbol id="t-lock" viewBox="0 0 24 24"><path d="M7.5 10V7.5a4.5 4.5 0 0 1 9 0V10" stroke="currentColor" stroke-width="2.4" fill="none"/><rect x="4.5" y="10" width="15" height="11" rx="3" fill="currentColor"/><circle cx="12" cy="15.5" r="2" fill="var(--bg)"/></symbol>
+  <symbol id="t-key" viewBox="0 0 24 24"><circle cx="7.5" cy="12" r="4.5" stroke="currentColor" stroke-width="2.6" fill="none"/><path d="M12 12h10M18 12v4M22 12v3" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+  <symbol id="t-mirror" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" fill="#2a3d73" stroke="#8fb3ff" stroke-width="1.6"/><path d="M7 17L17 7" stroke="#e6efff" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="t-erase" viewBox="0 0 24 24"><path d="M4 16l8-8 6 6-5 5H8zM13 19h7" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="mascot" viewBox="0 0 48 48"><path d="M6 30 H28" stroke="var(--a0)" stroke-width="14" stroke-linecap="round"/><path d="M26 17 L44 30 L26 43 Z" fill="var(--a0)" stroke="var(--a0)" stroke-width="4" stroke-linejoin="round"/><ellipse cx="25" cy="26" rx="4" ry="4.3" fill="#fff"/><ellipse cx="25" cy="34" rx="4" ry="4.3" fill="#fff"/><circle cx="26.6" cy="26" r="2" fill="#0b1328"/><circle cx="26.6" cy="34" r="2" fill="#0b1328"/><path d="M2 22h6M0 30h3M2 38h6" stroke="var(--text-3)" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-dice" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4" stroke="currentColor" stroke-width="2.2" fill="none"/><circle cx="8.5" cy="8.5" r="1.6" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.6" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.6" fill="currentColor"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+</svg>
+
+<!-- ============ ANA SAYFA ============ -->
+<section class="screen" id="s-home">
+  <div class="top">
+    <div class="brand"><svg class="mascot" aria-hidden="true"><use href="#mascot"/></svg><span class="wordmark">Vamoose</span></div>
+    <div class="spacer"></div>
+    <span class="chip" id="home-streak"><svg><use href="#i-flame"/></svg><span></span></span>
+    <button class="icon-btn" aria-label="Ayarlar" data-act="settings"><svg><use href="#i-gear"/></svg></button>
+  </div>
+  <div class="scroll" style="padding-top:var(--s4)">
+    <div class="col" style="gap:var(--s3)">
+      <div class="card book-card" role="button" tabindex="0" data-act="book">
+        <div class="row"><div class="eyebrow">Kitap</div><div class="spacer"></div><span class="cap muted" id="home-book-count"></span></div>
+        <div class="h2" style="margin:6px 0 10px" id="home-book-title"></div>
+        <div class="progress"><b id="home-book-prog"></b></div>
+        <div class="row" style="margin-top:var(--s4)"><span class="small muted" id="home-book-note"></span><div class="spacer"></div><button class="btn primary" style="min-height:var(--tap);font-size:16px" data-act="continue" id="home-continue">Devam</button></div>
+      </div>
+      <button class="card" style="text-align:left" data-act="daily">
+        <div class="row"><div class="eyebrow" id="home-daily-eyebrow">Günlük bulmaca</div><div class="spacer"></div><span class="cap muted" id="home-daily-date"></span></div>
+        <div class="row" style="margin-top:6px"><div class="h2" id="home-daily-title">Bugünün bölümü</div><div class="spacer"></div><span class="chip" style="background:var(--surface-2)" id="home-daily-diff"></span></div>
+        <div class="daily-days" id="home-week" aria-label="Bu haftanın günlükleri"></div>
+      </button>
+      <div class="home-grid">
+        <button class="tile" data-act="creator"><span class="ic" style="background:color-mix(in srgb,var(--a2) 22%,transparent);color:var(--a2)"><svg><use href="#i-build"/></svg></span><b>Bölüm yap</b><span class="small muted">Kendi tahtanı kur, linkini at</span></button>
+        <button class="tile" data-act="duel"><span class="ic" style="background:color-mix(in srgb,var(--a4) 22%,transparent);color:var(--a4)"><svg><use href="#i-duel"/></svg></span><b>Meydan oku</b><span class="small muted">Arkadaşına bölüm gönder</span></button>
+      </div>
+      <button class="card row" style="padding:var(--s3) var(--s4);text-align:left" data-act="mylevels">
+        <span class="ic" style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--surface-2);flex:none"><svg style="width:22px;height:22px"><use href="#i-book"/></svg></span>
+        <span style="flex:1;min-width:0"><b>Bölümlerim</b><br><span class="small muted" id="home-my-count"></span></span>
+        <svg style="width:20px;height:20px;transform:rotate(180deg);color:var(--text-3)"><use href="#i-back"/></svg>
+      </button>
+      <div class="card row" style="padding:var(--s3) var(--s4)">
+        <svg style="width:24px;height:24px;color:var(--brand);flex:none"><use href="#i-hint"/></svg>
+        <span class="small" id="home-hints"></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ KİTAP (bölüm listesi) ============ -->
+<section class="screen" id="s-book">
+  <div class="top">
+    <button class="icon-btn" aria-label="Geri" data-act="home"><svg><use href="#i-back"/></svg></button>
+    <h1 id="book-title">Kitap</h1>
+  </div>
+  <p class="small muted" id="book-sub" style="margin-top:var(--s2)"></p>
+  <div class="scroll" style="padding-top:var(--s3)"><div class="level-grid" id="book-grid"></div><div style="height:var(--s4)"></div></div>
+</section>
+
+<!-- ============ OYUN ============ -->
+<section class="screen" id="s-game">
+  <div class="top">
+    <button class="icon-btn" aria-label="Geri" data-act="leave-game"><svg><use href="#i-back"/></svg></button>
+    <h1 id="g-title"></h1>
+    <div class="hearts" id="g-hearts"></div>
+  </div>
+  <div class="levelmeta"><span id="g-left"></span><span id="g-time">0:00</span></div>
+  <div class="coach" id="g-coach" hidden></div>
+  <div class="board-wrap" id="g-wrap">
+    <div class="toast" id="g-toast" role="status" hidden></div>
+    <div class="zoom" id="g-zoom"><svg class="board" id="g-board" role="img" aria-label="Oyun tahtası"></svg></div>
+  </div>
+  <div class="game-bar">
+    <button class="gbtn" id="g-undo"><svg><use href="#i-undo"/></svg>Geri al<span class="cost" id="g-undo-cost">1 can</span></button>
+    <button class="gbtn" id="g-hint"><span class="badge" id="g-hint-n">3</span><svg><use href="#i-hint"/></svg>İpucu<span class="cost">&nbsp;</span></button>
+    <button class="gbtn" id="g-restart"><svg><use href="#i-restart"/></svg>Baştan<span class="cost">&nbsp;</span></button>
+  </div>
+  <div class="dim" id="g-nohearts" hidden>
+    <div class="sheet" role="dialog" aria-labelledby="nh-t">
+      <div class="broken-hearts"><svg><use href="#i-heart-broken"/></svg><svg><use href="#i-heart-broken"/></svg><svg><use href="#i-heart-broken"/></svg></div>
+      <div class="h2" id="nh-t">Canların bitti</div>
+      <p class="muted">Bölüm baştan kuruldu. 3 canın yine dolu, bekleme yok.</p>
+      <button class="btn primary block" id="nh-retry"><svg><use href="#i-restart"/></svg>Hemen tekrar dene</button>
+      <button class="btn ghost block" id="nh-skip" hidden>Bu bölümü atla</button>
+      <button class="btn ghost block" data-act="leave-game">Ana sayfa</button>
+      <p class="cap muted" id="nh-note">Bu bölümde 3 kez canın biterse “Atla” çıkar.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ BÖLÜM TAMAM ============ -->
+<section class="screen" id="s-complete">
+  <div class="scroll">
+    <div class="col center" style="padding-top:var(--s2);gap:var(--s2)">
+      <div class="eyebrow" id="c-eyebrow"></div>
+      <div class="h1">Tahta temiz!</div>
+      <div class="stars" id="c-stars"></div>
+      <div id="c-record-wrap"><span class="record">★ Yeni kişisel rekor</span></div>
+      <div class="stats">
+        <div class="stat"><b id="c-hearts"></b><span>can harcandı</span></div>
+        <div class="stat"><b id="c-moves"></b><span>hamle</span></div>
+        <div class="stat"><b id="c-time"></b><span>süre</span></div>
+      </div>
+      <div class="cap muted" id="c-prev"></div>
+      <div class="card col race" id="c-race" hidden></div>
+    </div>
+    <div class="col" style="margin-top:var(--s4);gap:10px">
+      <div class="eyebrow">Arkadaşına at: mesajı seç</div>
+      <div class="presets" id="c-presets" role="radiogroup" aria-label="Meydan okuma mesajı"></div>
+      <div class="sharecard" id="c-card"></div>
+      <div style="height:var(--s2)"></div>
+    </div>
+  </div>
+  <div class="row" style="padding-top:var(--s3)">
+    <button class="btn ghost" style="flex:1" id="c-next">Sonraki</button>
+    <button class="btn primary" style="flex:1.6" id="c-share"><svg><use href="#i-share"/></svg>Meydan oku</button>
+  </div>
+</section>
+
+<!-- ============ YAPICI ============ -->
+<section class="screen" id="s-creator">
+  <div class="top">
+    <button class="icon-btn" aria-label="Geri" data-act="home"><svg><use href="#i-back"/></svg></button>
+    <h1>Bölüm yap</h1>
+    <button class="icon-btn" aria-label="Geri al" id="cr-undo"><svg><use href="#i-undo"/></svg></button>
+    <button class="icon-btn" aria-label="Yinele" id="cr-redo"><svg style="transform:scaleX(-1)"><use href="#i-undo"/></svg></button>
+    <button class="icon-btn" aria-label="Test et: oyna" id="cr-play" style="background:var(--surface-2)"><svg><use href="#i-play"/></svg></button>
+  </div>
+  <div class="row" style="margin-top:var(--s2);gap:var(--s2)">
+    <div class="seg" role="tablist" aria-label="Tahta boyutu" id="cr-sizes" style="flex:1;min-width:0"><button data-s="5">5×5</button><button data-s="7">7×7</button><button data-s="9">9×9</button><button data-s="12">12×12</button></div>
+    <button class="btn" id="cr-random" style="flex:none;padding:0 14px"><svg><use href="#i-dice"/></svg>Rastgele</button>
+  </div>
+  <div class="board-wrap" style="margin:var(--s2) 0" id="cr-wrap"><div class="toast" id="cr-toast" role="status" hidden></div><div class="zoom"><svg class="board" id="cr-board" role="img" aria-label="Düzenlenen tahta"></svg></div></div>
+  <div id="cr-status"></div>
+  <div class="toolbar" style="margin-top:var(--s2)" role="toolbar" aria-label="Araçlar" id="cr-tools">
+    <button class="tool sel" data-t="draw"><svg><use href="#t-arrow"/></svg>Ok çiz</button>
+    <button class="tool" data-t="lock"><svg style="color:var(--k0)"><use href="#t-lock"/></svg>Kilit</button>
+    <button class="tool" data-t="key"><svg style="color:var(--k0)"><use href="#t-key"/></svg>Anahtar</button>
+    <button class="tool" data-t="mirror"><svg><use href="#t-mirror"/></svg>Ayna</button>
+    <button class="tool" data-t="erase"><svg><use href="#t-erase"/></svg>Sil</button>
+  </div>
+  <button class="btn primary block" id="cr-share" style="margin-top:var(--s3)"><svg><use href="#i-share"/></svg>Linki paylaş</button>
+</section>
+
+<!-- ============ BÖLÜMLERİM / MEYDAN OKU LİSTESİ ============ -->
+<section class="screen" id="s-list">
+  <div class="top">
+    <button class="icon-btn" aria-label="Geri" data-act="home"><svg><use href="#i-back"/></svg></button>
+    <h1 id="list-title"></h1>
+  </div>
+  <p class="small muted" id="list-sub" style="margin-top:var(--s2)"></p>
+  <div class="scroll" style="padding-top:var(--s3)"><div class="col" id="list-body" style="gap:var(--s3)"></div><div style="height:var(--s4)"></div></div>
+</section>
+
+<!-- ============ AÇILAN MEYDAN OKUMA ============ -->
+<section class="screen" id="s-challenge">
+  <div class="scroll">
+    <div class="col" style="padding-top:var(--s5)">
+      <div class="brand"><svg class="mascot" aria-hidden="true"><use href="#mascot"/></svg><span class="wordmark">Vamoose</span></div>
+      <div class="from" style="margin-top:var(--s3)"><div class="avatar" aria-hidden="true" id="ch-avatar">V</div><div style="min-width:0"><div class="small muted" id="ch-from"></div><div class="h2" id="ch-name"></div></div></div>
+      <div class="quote" id="ch-quote">Bunu çözebilir misin?</div>
+      <div class="facts" id="ch-facts"></div>
+      <div class="preview card" style="padding:var(--s3)"><svg class="board" id="ch-board" aria-hidden="true"></svg><div class="lockmsg">Tahta “Başla”ya basınca açılır</div></div>
+      <div class="card col" style="gap:6px" id="ch-result"></div>
+    </div>
+  </div>
+  <div class="col" style="padding-top:var(--s3);gap:6px">
+    <button class="btn primary block" id="ch-start">Başla · 3 canın var</button>
+    <p class="cap muted center">Kurulum yok, hesap yok. Bölüm linkin içinde.</p>
+  </div>
+</section>
+
+<!-- ============ GÜNLÜK PAYLAŞIM KARTI ============ -->
+<section class="screen" id="s-daily-share">
+  <div class="top">
+    <button class="icon-btn" aria-label="Geri" data-act="home"><svg><use href="#i-back"/></svg></button>
+    <h1 id="ds-title"></h1>
+  </div>
+  <div class="scroll" style="padding-top:var(--s3)">
+    <div class="col">
+      <div class="stats">
+        <div class="stat"><b id="ds-hearts"></b><span>can kaldı</span></div>
+        <div class="stat"><b id="ds-time"></b><span>süre</span></div>
+        <div class="stat"><b id="ds-streak"></b><span>gün seri</span></div>
+      </div>
+      <div class="eyebrow" style="margin-top:var(--s2)">Paylaşınca böyle görünür</div>
+      <div class="chat"><div class="bubble" id="ds-bubble"></div><div class="meta" id="ds-meta"></div></div>
+      <p class="small muted">Kartta çözüm yok: sadece hata sırası (🟩 doğru, 🟥 hata), süre ve seri. Renk körlüğü modunda 🟦 ve 🟧 kullanılır.</p>
+      <div class="seg" aria-label="Kart rengi" id="ds-seg"><button data-cb="0">🟩🟥 Varsayılan</button><button data-cb="1">🟦🟧 Renk körü</button></div>
+    </div>
+  </div>
+  <div class="row" style="padding-top:var(--s3)">
+    <button class="btn ghost" style="flex:1" id="ds-copy"><svg><use href="#i-copy"/></svg>Kopyala</button>
+    <button class="btn primary" style="flex:1.6" id="ds-share"><svg><use href="#i-share"/></svg>Paylaş</button>
+  </div>
+</section>
+
+<!-- ============ ALT SAYFA (ayarlar, paylaşım, hata) ============ -->
+<div class="dim sheet-layer" id="sheet" hidden><div class="sheet" role="dialog" id="sheet-body"></div></div>
+<div class="global-toast" id="toast" role="status" hidden></div>
+
+<script type="module" src="main.js"></script>
+</body>
+</html>
