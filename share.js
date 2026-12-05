@@ -1,17 +1,17 @@
 // Paylaşım kartları (spoiler yok) ve paylaşma yardımcıları.
 import { CONFIG } from "./config.js";
-export const PRESETS = ["Bunu çözebilir misin?", "Ben çözdüm, sıra sende.", "Üç canın var. Bakalım yetiyor mu?", "Sana özel bir bölüm hazırladım.", "Rekorumu kırabilir misin?"];
+export const PRESETS = ["Bunu çözebilir misin?", "Ben çözdüm, sıra sende.", "Canların yetecek mi, bakalım?", "Sana özel bir bölüm hazırladım.", "Rekorumu kırabilir misin?"];
 export function fmtTime(sec) { sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
 export function baseUrl() {
   if (/^https?:$/.test(location.protocol) && !/^(localhost|127\.)/.test(location.hostname)) return location.origin + location.pathname;
   return CONFIG.URL_BASE;
 }
 const SYM = { G: ["🟩", "🟦"], R: ["🟥", "🟧"], Y: ["🟨", "🟨"], B: ["🟦", "🟪"] };
-export function dailyCard({ n, hearts, sec, log, hints, streak, lost, cb, practice }) {
-  const head = `Vamoose Günlük #${n}` + (practice ? " (deneme)" : "") + (lost ? " 💀" : (streak > 1 ? ` 🔥${streak}` : ""));
-  const hs = "❤️".repeat(hearts) + "🖤".repeat(3 - hearts);
-  const line2 = lost ? `${log.length} hamle` : `${hs} · ${fmtTime(sec)}` + (hints ? ` · 💡${hints}` : "");
-  const syms = log.slice(0, 30).map(k => SYM[k][cb ? 1 : 0]);
+// Günlük kartı (v0.2.2): kaybetmek yok, puan = hata sayısı.
+export function dailyCard({ n, mistakes, sec, log, hints, streak, cb, practice }) {
+  const head = `Vamoose Günlük #${n}` + (practice ? " (deneme)" : "") + (streak > 1 ? ` 🔥${streak}` : "");
+  const line2 = (mistakes === 0 ? "✨ Hatasız" : `❌ ${mistakes} hata`) + ` · ⏱ ${fmtTime(sec)}` + (hints ? ` · 💡${hints}` : "");
+  const syms = log.slice(0, 30).map(k => (SYM[k] || SYM.G)[cb ? 1 : 0]);
   const rows = [];
   for (let i = 0; i < syms.length; i += 10) rows.push(syms.slice(i, i + 10).join(""));
   if (log.length > 30) rows[rows.length - 1] += "…";

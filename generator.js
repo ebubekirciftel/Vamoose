@@ -4,8 +4,10 @@
 // yerleştirme sırası, yapı gereği geçerli bir çözümdür. Yine de her bölüm çözücüden geçer.
 // Yalnızca tohumlu rastgele (mulberry32) kullanır: aynı tohum her yerde aynı bölümü verir.
 import { solve, difficulty } from "./solver.js";
+import { measure, passesRules, RULES } from "./metrics.js";
 
-export const GEN_VERSION = 1;
+export const GEN_STATS = { holes: 0, count: 0, mirror: 0, locks: 0, rules: 0, free0: 0, ok: 0 };
+export const GEN_VERSION = 2;   // v0.2.2: domino kuralları + az serbest başlangıç
 const DV = { U: [0, -1], D: [0, 1], L: [-1, 0], R: [1, 0] };
 const DL = ["U", "D", "L", "R"];
 const MIR = { fwd: { R: "U", U: "R", L: "D", D: "L" }, back: { R: "D", D: "R", L: "U", U: "L" } };
@@ -50,7 +52,8 @@ function pickLen(rng, avg, maxLen) {
 
 // params: { w, h, nMin, nMax, maxHoles, lenAvg, maxLen, locks, mirrors, wCross, wLen, wMirror, attempts }
 export function generate(seed, params) {
-  const p = { maxLen: 5, lenAvg: 2.3, maxHoles: 4, locks: 0, mirrors: 0, wCross: 1.2, wLen: 0.5, wMirror: 3, attempts: 80, nMin: 1, nMax: 150, ...params };
+  const p = { maxLen: 5, lenAvg: 2.3, maxHoles: 4, locks: 0, mirrors: 0, wCross: 1.2, wLen: 0.5, wMirror: 3, attempts: 80, nMin: 1, nMax: 150,
+    wFree0: 4, pCross: 0.7, pCrossLate: 0.7, lateFrac: 0.4, wAdj: 1.4, wBal: 3, maxQ: RULES.qchain, free0Max: 99, rules: true, ...params };
   const { w, h } = p, N = w * h;
   for (let attempt = 0; attempt < p.attempts; attempt++) {
     const rng = mulberry32((seed ^ Math.imul(attempt + 1, 0x9e3779b1)) >>> 0);
@@ -68,12 +71,14 @@ export function generate(seed, params) {
     for (let c = 0; c < N; c++) if (!mirrorAt[c]) { R[c] = 1; remaining++; }
     const owner = new Int16Array(N).fill(-1);     // hücre -> yerleşme sırası
     const placed = [];
+    const dirCount = { U: 0, D: 0, L: 0, R: 0 };
+    let free0 = 0;
     let holes = 0, failed = false;
     while (remaining > 0) {
       const cand = [];
       for (let c = 0; c < N; c++) if (R[c]) for (const d of DL) {
         const ray = rayClear(w, h, c, d, R, mirrorAt);
-        if (ray) cand.push([c, d, ray]);
+        if (ray) cand.push([c, d, ray, ray.some(rc => owner[rc] >= 0)]);
       }
       if (!cand.length) {
         // sıkıştık: rastgele bir hücreyi boşluk yap
@@ -84,9 +89,13 @@ export function generate(seed, params) {
         continue;
       }
       let best = null;
-      const K = Math.min(cand.length, 48);
+      // az serbest başlangıç: yolu başka bir oku kesen adaylar varsa çoğunlukla onlardan seç
+      const crossing = p.wFree0 > 0 && placed.length > 0 ? cand.filter(x => x[3]) : [];
+      const pc = remaining > N * p.lateFrac ? p.pCross : p.pCrossLate;
+      const pool = crossing.length && rng() < pc ? crossing : cand;
+      const K = Math.min(pool.length * 2, 64);
       for (let k = 0; k < K; k++) {
-        const [head, dir, ray] = cand[Math.floor(rng() * cand.length)];
+        const [head, dir, ray] = pool[Math.floor(rng() * pool.length)];
         const L = pickLen(rng, p.lenAvg, p.maxLen);
         const body = [head];
         const inBody = new Set(body);
@@ -115,16 +124,40 @@ export function generate(seed, params) {
         const crossed = new Set();
         let viaMirror = 0;
         for (const c of ray) { if (owner[c] >= 0) crossed.add(owner[c]); if (mirrorAt[c]) viaMirror = 1; }
+        // domino: aynı yöne bakan oklar arası zincir en fazla maxQ
+        let sd = 1;
+        for (const o of crossed) if (placed[o].dir === dir) sd = Math.max(sd, placed[o].sd + 1);
+        if (sd > p.maxQ) continue;
+        // yan yana aynı yön (öbek) cezası
+        const adj = new Set();
+        for (const c of body) {
+          const x = c % w, y = (c / w) | 0;
+          for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = x + ax, ny = y + ay; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const o = owner[ny * w + nx]; if (o >= 0 && placed[o].dir === dir) adj.add(o);
+          }
+        }
+        const share = (dirCount[dir] + 1) / (placed.length + 1);
+        const bal = placed.length >= 6 && share > 0.30 ? p.wBal * (share - 0.30) * 10 : 0;
         const score = p.wCross * Math.min(crossed.size, 6) + p.wLen * body.length - (body.length === 1 ? 0.8 : 0)
-          + p.wMirror * viaMirror + rng() * 1.5;
-        if (!best || score > best.score) best = { head, dir, body, ray, crossed: crossed.size, viaMirror, score };
+          + p.wMirror * viaMirror + rng() * 1.5
+          - (crossed.size === 0 && placed.length > 0 ? p.wFree0 : 0) - p.wAdj * adj.size - bal;
+        if (!best || score > best.score) best = { head, dir, body, ray, crossed: crossed.size, viaMirror, score, sd };
+      }
+      if (!best) {   // tüm adaylar domino kuralına takıldı: bir hücreyi boşluk yap
+        const rest = []; for (let c = 0; c < N; c++) if (R[c]) rest.push(c);
+        const c = rest[Math.floor(rng() * rest.length)];
+        R[c] = 0; remaining--; holes++;
+        if (holes > p.maxHoles) { failed = true; break; }
+        continue;
       }
       const idx = placed.length;
       for (const c of best.body) { R[c] = 0; owner[c] = idx; remaining--; }
-      placed.push(best);
+      placed.push(best); dirCount[best.dir]++;
+      if (best.crossed === 0) free0++;
       if (placed.length > p.nMax) { failed = true; break; }
     }
-    if (failed || placed.length < p.nMin || holes > p.maxHoles) continue;
+    if (failed || placed.length < p.nMin || holes > p.maxHoles) { GEN_STATS[failed && holes > p.maxHoles ? 'holes' : 'count']++; continue; }
     if (p.mirrors && !placed.some(a => a.viaMirror)) continue;   // ayna en az bir okun yolunda olsun
 
     // kilit/anahtar: anahtar (sırada önce) -> kilit (sırada sonra). Sıra korunduğu için çözüm geçerli kalır.
@@ -156,8 +189,12 @@ export function generate(seed, params) {
     colorize(level);
     const res = solve(level, { timeMs: 5000, maxNodes: 5e6 });
     if (res.status !== "solvable") continue;      // olmamalı; yine de doğrula
+    const metrics = measure(level);
+    if (p.rules && !passesRules(metrics)) { GEN_STATS.rules++; continue; }
+    if (metrics.free0 > p.free0Max) { GEN_STATS.free0++; continue; }
+    GEN_STATS.ok++;
     const diff = difficulty(level);
-    return { level, holes, attempt, difficulty: diff, order: perm.map((_, k) => perm.indexOf(k)) };
+    return { level, holes, attempt, difficulty: diff, metrics, order: perm.map((_, k) => perm.indexOf(k)) };
   }
   return null;
 }

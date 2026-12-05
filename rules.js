@@ -29,7 +29,10 @@ export function newState(P, opts = {}) {
     aliveCount: P.arrows.length,
     keyOpen: 0,                       // bit i = i renkli anahtar çıktı
     hearts: opts.hearts ?? 3,
+    maxHearts: opts.hearts ?? 3,
     tutorial: !!opts.tutorial,
+    noLose: !!opts.noLose,            // günlük: can yok, kaybetmek yok; puan = hata sayısı
+    mistakes: 0,
     moves: 0, taps: 0, undos: 0, hintsUsed: 0,   // moves = çıkan ok, taps = rekordaki “hamle” (hatalar dahil)
     over: null,                       // null | "win" | "lose"
     undoStack: [],
@@ -93,7 +96,9 @@ export function tap(P, S, id) {
     if (S.aliveCount === 0) S.over = "win";
     return { kind: "exit", id, ray: r.cells, win: S.over === "win" };
   }
-  if (!S.tutorial) S.hearts--;
+  S.mistakes++;
+  if (S.tutorial || S.noLose) return { kind: "blocked", id, blockedBy: r.blockedBy, reason: r.reason, ray: r.cells, lose: false };
+  S.hearts--;
   if (S.hearts <= 0) { S.hearts = 0; S.over = "lose"; }
   return { kind: "blocked", id, blockedBy: r.blockedBy, reason: r.reason, ray: r.cells, lose: S.over === "lose" };
 }
@@ -105,7 +110,7 @@ export function tapMany(P, S, events) {
 }
 
 // Geri al: son başarılı hamleyi geri alır, 1 can yakar, 1 canda kapalı.
-export function canUndo(S) { return !S.over && S.hearts >= 2 && S.undoStack.length > 0; }
+export function canUndo(S) { return !S.over && !S.noLose && S.hearts >= 2 && S.undoStack.length > 0; }
 export function undo(S) {
   if (!canUndo(S)) return false;
   restore(S, S.undoStack.pop());
@@ -113,9 +118,9 @@ export function undo(S) {
   return true;
 }
 
-// Can bitince: anında sıfırdan (kitap ve günlük). Devam yok.
+// Can bitince: anında sıfırdan (kitap). Devam yok. Günlükte can yoktur.
 export function restart(P, S) {
-  const fresh = newState(P, { hearts: 3, tutorial: S.tutorial });
+  const fresh = newState(P, { hearts: S.maxHearts ?? 3, tutorial: S.tutorial, noLose: S.noLose });
   Object.assign(S, fresh);
   return S;
 }
@@ -130,3 +135,6 @@ export function freeArrows(P, S) {
 export function cloneState(S) {
   return { ...S, alive: S.alive.slice(), undoStack: [] };
 }
+
+// Kitap canı tahta boyuna göre: <=49 hücre 3, <=90 hücre 4, daha büyük 5.
+export function heartsFor(level) { const c = level.w * level.h; return c <= 49 ? 3 : c <= 90 ? 4 : 5; }

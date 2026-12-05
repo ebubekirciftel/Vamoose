@@ -1,5 +1,5 @@
 // Oyun ekranı denetleyicisi: dokunma, animasyon, can/ipucu/geri al, süre, yakınlaştırma.
-import { prepare, newState, tap, undo, canUndo, restart, checkExit, freeArrows } from "./rules.js";
+import { prepare, newState, tap, undo, canUndo, restart, checkExit, freeArrows, heartsFor } from "./rules.js";
 import { Board } from "./board.js";
 import { fx } from "./fx.js";
 import { store } from "./store.js";
@@ -22,7 +22,7 @@ export class Game {
     $("g-undo").onclick = () => this.doUndo();
     $("g-hint").onclick = () => this.doHint();
     $("g-restart").onclick = () => this.doRestart(false);
-    $("nh-retry").onclick = () => { $("g-nohearts").hidden = true; };
+    $("nh-retry").onclick = () => { this.doRestart(true); $("g-nohearts").hidden = true; };
     window.addEventListener("resize", () => this.active && this.fit());
     document.addEventListener("visibilitychange", () => {
       if (!this.active) return;
@@ -31,12 +31,15 @@ export class Game {
     setInterval(() => this.tick(), 500);
   }
 
-  // spec: { mode, ref, level, title, tutorial, coach, timerOnStart, resume }
+  // spec: { mode, ref, hash, level, title, tutorial, coach, timerOnStart, resume, noLose, hearts }
   start(spec) {
     this.spec = spec;
     this.active = true;
     this.P = prepare(spec.level);
-    this.S = newState(this.P, { tutorial: !!spec.tutorial });
+    this.maxHearts = spec.hearts || heartsFor(spec.level);
+    this.S = newState(this.P, { tutorial: !!spec.tutorial, noLose: !!spec.noLose, hearts: this.maxHearts });
+    this._lastBlk = null;
+    $("s-game").classList.toggle("mode-daily", !!spec.noLose);
     this.log = [];
     this.ms = 0; this.clockOn = false; this.t0 = 0;
     this.hintId = null;
@@ -52,10 +55,10 @@ export class Game {
     coach.hidden = !spec.coach; coach.textContent = spec.coach || "";
     // kayıtlı deneme varsa kaldığı yerden (sekme kapanmış / geri çıkılmış)
     const run = store.get("run");
-    if (spec.resume !== false && run && run.ref === spec.ref && run.n === this.P.arrows.length) {
-      run.alive.forEach((v, i) => { this.S.alive[i] = v; });
+    if (spec.resume !== false && run && run.ref === spec.ref && run.h === (spec.hash || "") && run.n === this.P.arrows.length && run.alive.length === this.P.arrows.length) {
+      run.alive.forEach((v, i) => { this.S.alive[i] = v ? 1 : 0; });
       this.S.aliveCount = run.alive.filter(Boolean).length;
-      Object.assign(this.S, { keyOpen: run.keyOpen, hearts: run.hearts, taps: run.taps, moves: run.moves, undos: run.undos, hintsUsed: run.hintsUsed });
+      Object.assign(this.S, { keyOpen: run.keyOpen, hearts: Math.min(this.maxHearts, run.hearts), taps: run.taps, moves: run.moves, undos: run.undos, hintsUsed: run.hintsUsed, mistakes: run.mistakes || 0 });
       this.log = run.log || []; this.ms = run.ms || 0;
       if (this.ms > 0) this.startClock();
     }
@@ -77,14 +80,23 @@ export class Game {
 
   hud(lostIdx) {
     const S = this.S;
-    $("g-hearts").innerHTML = [0, 1, 2].map(i => heartSvg(i < S.hearts, i === lostIdx)).join("");
-    $("g-hearts").setAttribute("aria-label", S.tutorial ? "Öğretici: can gitmez" : `${S.hearts} can`);
+    if (S.noLose) {
+      $("g-hearts").innerHTML = `<span class="mistakes${lostIdx != null ? " bump" : ""}"><b>${S.mistakes}</b> hata</span>`;
+      $("g-hearts").setAttribute("aria-label", `${S.mistakes} hata`);
+    } else {
+      $("g-hearts").innerHTML = Array.from({ length: this.maxHearts }, (_, i) => heartSvg(i < S.hearts, i === lostIdx)).join("");
+      $("g-hearts").setAttribute("aria-label", S.tutorial ? "Öğretici: can gitmez" : `${S.hearts} / ${this.maxHearts} can`);
+    }
+    $("g-hearts").classList.toggle("many", this.maxHearts > 3);
     $("g-left").textContent = `${S.aliveCount} ok kaldı`;
     const hints = store.get("save").hints;
     const hn = $("g-hint-n"); hn.textContent = hints; hn.classList.toggle("zero", hints <= 0);
     const u = $("g-undo");
+    u.hidden = !!S.noLose;                                   // günlükte geri al yok (kurallar tek yönlü: işe yaramaz)
     u.disabled = !(S.tutorial ? (!S.over && S.undoStack.length > 0) : canUndo(S));
     $("g-undo-cost").textContent = S.tutorial ? "ücretsiz" : "1 can";
+    $("g-restart").hidden = !!S.noLose;                      // günlükte baştan da yok: hata sayısı silinmesin
+    $("s-game").querySelector(".game-bar").classList.toggle("one", !!S.noLose);
     this.tick();
   }
   toast(msg, kind = "bad", ms = 1600) {
@@ -174,6 +186,9 @@ export class Game {
     if (id == null) return;
     this.startClock();
     const { P, S } = this;
+    // çift dokunma: aynı engelli oka 450 ms içinde ikinci dokunuş can yakmaz
+    const now = performance.now();
+    if (this._lastBlk && this._lastBlk.id === id && now - this._lastBlk.t < 450 && !checkExit(P, S, id).exits) return;
     const r = tap(P, S, id);
     if (r.kind === "ignored") return;
     clearTimeout(this._mt);
@@ -193,23 +208,23 @@ export class Game {
       return;
     }
     // engelli
+    this._lastBlk = { id, t: now };
     this.log.push("R");
     this.board.markFail(id, r.blockedBy, r.ray, S);
     this.board.bump(id, this.reduce);
     if (!this.reduce) this.wrap.animate([{ transform: "translateX(0)" }, { transform: "translateX(-3px)" }, { transform: "translateX(3px)" }, { transform: "translateX(-3px)" }, { transform: "translateX(0)" }], { duration: 240 });
     fx.bump();
-    if (!r.lose && !S.tutorial) fx.heart();
+    if (!r.lose && !S.tutorial && !S.noLose) fx.heart();
     this.toast(r.reason === "lock" ? "Kilitli · önce parlayan anahtar ok çıkmalı" : r.reason === "loop" ? "Yol kapalı · ışın aynalarda dönüp duruyor" : r.reason === "self" ? "Yol kapalı · ok kendi gövdesine çarpıyor" : "Yol kapalı · önündeki ok parlıyor");
-    this.hud(S.tutorial ? undefined : S.hearts);
+    this.hud(S.tutorial ? undefined : S.noLose ? 0 : S.hearts);
     this._mt = setTimeout(() => { if (this.active) this.board.clearMarks(this.S); }, 1400);
     if (r.lose) {
       fx.lose();
       this.app.onLose && this.app.onLose(this.spec, { log: this.log.slice() });
       this.pauseClock(); this.paused = false;
-      setTimeout(() => {
-        this.doRestart(true);
-        $("g-nohearts").hidden = false;
-      }, this.reduce ? 150 : 600);
+      store.remove("run");
+      // tahta, kayıp sayfası açılana kadar olduğu gibi kalır; "Tekrar dene" basılınca sıfırlanır
+      setTimeout(() => { if (this.active) { $("g-nohearts").hidden = false; this.app.syncTrap && this.app.syncTrap(); } }, this.reduce ? 150 : 600);
     }
   }
 
@@ -224,7 +239,7 @@ export class Game {
     this.board.build(S);
     if (this.hintId != null && S.alive[this.hintId]) this.board.setHint(this.hintId, S);
     fx.undo();
-    this.hud(S.tutorial ? undefined : S.hearts);
+    this.hud();
   }
   doHint() {
     const S = this.S;
@@ -258,7 +273,7 @@ export class Game {
     if (!this.active || !this.S || this.S.over || this.spec.mode === "test") return;
     if (this.S.aliveCount === this.P.arrows.length && !this.log.length) return;
     const S = this.S;
-    store.set("run", { ref: this.spec.ref, n: this.P.arrows.length, alive: Array.from(S.alive), keyOpen: S.keyOpen, hearts: S.hearts, taps: S.taps, moves: S.moves, undos: S.undos, hintsUsed: S.hintsUsed, log: this.log, ms: Math.round(this.elapsed()), savedAt: Date.now() });
+    store.set("run", { ref: this.spec.ref, h: this.spec.hash || "", mistakes: S.mistakes, n: this.P.arrows.length, alive: Array.from(S.alive), keyOpen: S.keyOpen, hearts: S.hearts, taps: S.taps, moves: S.moves, undos: S.undos, hintsUsed: S.hintsUsed, log: this.log, ms: Math.round(this.elapsed()), savedAt: Date.now() });
   }
   onWin() {
     this.pauseClock(); this.paused = false;
@@ -266,11 +281,15 @@ export class Game {
     const S = this.S;
     const sec = Math.max(1, Math.round(this.elapsed() / 1000));
     const misses = this.log.filter(k => k === "R").length;
-    let stars = S.tutorial ? 3 : S.hearts;
+    const M = this.maxHearts;
+    const spent = S.tutorial || S.noLose ? 0 : M - S.hearts;
+    // yıldız: 0 can kaybı 3, 1 kayıp 2, fazlası 1 (can sayısından bağımsız); günlükte hata sayısına göre
+    let stars = S.tutorial ? 3 : S.noLose ? (misses === 0 ? 3 : misses <= 2 ? 2 : 1) : spent === 0 ? 3 : spent === 1 ? 2 : 1;
     if (S.hintsUsed) stars = Math.min(stars, 2);
-    const result = { heartsSpent: S.tutorial ? 0 : 3 - S.hearts, hearts: S.tutorial ? 3 : S.hearts, moves: S.taps, sec, hints: S.hintsUsed, undos: S.undos, misses, stars, log: this.log.slice(),
-      flawless: !S.tutorial ? (S.hearts === 3 && !S.undos && !S.hintsUsed) : (misses === 0 && !S.undos && !S.hintsUsed) };
+    const result = { heartsSpent: spent, hearts: S.hearts, maxHearts: M, mistakes: misses, moves: S.taps, sec, hints: S.hintsUsed, undos: S.undos, misses, stars, log: this.log.slice(),
+      flawless: misses === 0 && !S.undos && !S.hintsUsed };
     fx.win();
-    setTimeout(() => { this.active = false; this.app.onWin(this.spec, result); }, this.reduce ? 200 : 750);
+    if (!this.reduce) this.board.celebrate && this.board.celebrate();
+    setTimeout(() => { this.active = false; this.app.onWin(this.spec, result); }, this.reduce ? 200 : 900);
   }
 }

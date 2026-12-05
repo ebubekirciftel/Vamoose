@@ -1,26 +1,26 @@
-// Zorluk etiketi kalibrasyonu (v0.2.0). solver.js'teki difficulty() metrikleri aynen kullanılır;
-// yalnızca etiket eşikleri burada. Oyuncu verisi yok: eşikler 40 kitap + 120 günlük bölümün
-// ham puanlarının sıralamasına (yüzdeliklerine) göre göreli konuldu. Gerçek oyuncu testinden sonra
-// bu dosyadaki sayılar hata sayılarıyla yeniden ayarlanacak.
-import { difficulty } from "./solver.js";
+// Zorluk etiketi (v0.2.2): karar/arama tabanlı. Eski 3·n (ok sayısı) puanı kaldırıldı.
+// Ölçüler metrics.js'te. Puan = arama yükü (yeniden taramalarda log2(kalan+1)/serbest ok toplamı)
+// + bağımlılık derinliği + az serbest başlangıç + özel öğe. Ok sayısı yalnızca arama yükü üzerinden etkiler.
+// Eşikler 60 kitap + 366 günlüğün dağılımına göre kondu (tools/gen-levels.mjs raporu).
+import { measure } from "./metrics.js";
 
-// solver.js'in kırpılmamış ham formülü (aynı katsayılar) + ok sayısı ağırlığı.
-// Ham formül yoğun tahtalarda 100'e dayandığı için sıralama kaybolmuştu; 3·n boyut farkını geri getirir.
-export function rawScore(m) {
-  const base = 14 * Math.log2(1 + m.n) * (1.2 - m.avgFree) + 2.5 * m.layers + (m.minFree === 1 ? 4 : 0)
-    + Math.min(m.lockWaits, 20) + 2 * Math.min(m.mirrors, 10);
-  return base + 3 * m.n;
+export function scoreOf(m) {
+  if (!m || !m.solvable) return null;
+  return m.effort + 0.8 * m.chain + 1.5 * Math.max(0, 4 - m.free0) + 2 * Math.min(m.locks, 2) + 2 * Math.min(m.mirrors, 3)
+    - 4 * Math.max(0, m.avgFree - 3);
 }
-// Eşikler: Kolay < 150 <= Orta < 230 <= Zor < 280 <= Çılgın
-export const CUTS = [150, 230, 280];
+// Eşikler: Kolay < CUTS[0] <= Orta < CUTS[1] <= Zor < CUTS[2] <= Çılgın
+export const CUTS = [37, 49, 69];
 export const LABELS = ["Kolay", "Orta", "Zor", "Çılgın"];
 export function labelOf(score) { let i = 0; while (i < CUTS.length && score >= CUTS[i]) i++; return LABELS[i]; }
 
-// Tek giriş: { score (ham, kalibre), label, level (0-3), metrics } ya da çözülemezse { score: null, label: null }.
+// { score, label, level (0-3), metrics } ya da çözülemezse { score: null, label: null }.
 export function rate(level) {
-  const d = difficulty(level);
-  if (d.score == null) return { score: null, label: null };
-  if (!d.metrics) return { score: 0, label: "Kolay", level: 0, metrics: null };   // boş tahta
-  const score = Math.round(rawScore(d.metrics));
-  return { score, label: labelOf(score), level: LABELS.indexOf(labelOf(score)), metrics: d.metrics };
+  if (!level || !level.arrows || !level.arrows.length) return { score: 0, label: "Kolay", level: 0, metrics: null };
+  const m = measure(level);
+  const s = scoreOf(m);
+  if (s == null) return { score: null, label: null };
+  const score = Math.round(s);
+  const label = labelOf(score);
+  return { score, label, level: LABELS.indexOf(label), metrics: m };
 }

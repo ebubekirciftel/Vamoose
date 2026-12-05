@@ -79,10 +79,12 @@ export class Board {
     for (const f of this.L.floor || []) {
       const [x, y] = xy(f.cell, this.L.w);
       const g = el("g", { transform: `translate(${x * S},${y * S})` }, this.floorLayer);
-      el("rect", { x: 8, y: 8, width: S - 16, height: S - 16, rx: 14, fill: "#2a3d73", stroke: "#8fb3ff", "stroke-width": 3, opacity: .95 }, g);
-      const dd = f.orient === "fwd" ? "M24 76 L76 24" : "M24 24 L76 76";
-      el("path", { d: dd, stroke: "#e6efff", "stroke-width": 9, "stroke-linecap": "round" }, g);
-      el("path", { d: dd, stroke: "#8fb3ff", "stroke-width": 3, "stroke-linecap": "round", transform: f.orient === "fwd" ? "translate(5,5)" : "translate(-5,5)" }, g);
+      el("rect", { x: 3, y: 3, width: S - 6, height: S - 6, rx: 16, fill: "#3a5cb0", stroke: "#d4e3ff", "stroke-width": 4 }, g);
+      el("rect", { x: 9, y: 9, width: S - 18, height: (S - 18) / 2, rx: 12, fill: "#ffffff", opacity: .10 }, g);
+      const dd = f.orient === "fwd" ? "M18 82 L82 18" : "M18 18 L82 82";
+      el("path", { d: dd, stroke: "#0b1328", "stroke-width": 18, "stroke-linecap": "round", opacity: .55 }, g);
+      el("path", { d: dd, stroke: "#ffffff", "stroke-width": 12, "stroke-linecap": "round" }, g);
+      el("path", { d: dd, stroke: "#9cc2ff", "stroke-width": 4, "stroke-linecap": "round", transform: f.orient === "fwd" ? "translate(-3,-3)" : "translate(3,-3)" }, g);
     }
   }
   // flags: { blocker, failed, hint, stuck, dim }
@@ -93,7 +95,8 @@ export class Board {
     const g = el("g", { class: "arrow" + (flags.blocker ? " blocker" : "") + (flags.failed ? " failed" : "") + (flags.hint ? " hinted" : ""), "data-id": a.id });
     const head = pts[pts.length - 1];
     const tip = [head[0] + dx * 40, head[1] + dy * 40];
-    const line = pts.map(p => p.join(",")).join(" ") + " " + [head[0] + dx * 10, head[1] + dy * 10].join(",");
+    const single = pts.length === 1;
+    const line = single ? `${head[0] - dx * 30},${head[1] - dy * 30} ${head[0] + dx * 4},${head[1] + dy * 4}` : pts.map(p => p.join(",")).join(" ") + " " + [head[0] + dx * 10, head[1] + dy * 10].join(",");
     const c = this.cols[a.color % 6];
     const hl = flags.blocker || flags.hint;
     if (hl) {
@@ -116,7 +119,7 @@ export class Board {
     if (flags.failed) { el("path", { d: tipD, fill: "none", stroke: "var(--bad)", "stroke-width": 38, "stroke-linejoin": "round" }, g); el("path", { d: tipD, fill: "none", stroke: "#0b1328", "stroke-width": 24, "stroke-linejoin": "round" }, g); }
     else if (hl) el("path", { d: tipD, fill: "none", stroke: flags.blocker ? "#ffffff" : "var(--brand)", "stroke-width": 28, "stroke-linejoin": "round" }, g);
     el("path", { d: tipD, fill: c, stroke: c, "stroke-width": 10, "stroke-linejoin": "round", opacity: op }, g);
-    if (this.opts.eyes !== false && !flags.dim) {
+    if (this.opts.eyes !== false && !flags.dim && !(single && (a.type === "lock" || a.keyColor != null))) {
       const ex = head[0] - dx * 8, ey = head[1] - dy * 8;
       const big = flags.failed ? 0.75 : 1;
       [1, -1].forEach(s => {
@@ -132,21 +135,26 @@ export class Board {
         el("path", { d: `M${ox} ${oy} L${ix} ${iy}`, stroke: "#0b1328", "stroke-width": 5, "stroke-linecap": "round" }, g);
       });
     }
-    const mid = pts.length >= 2 ? pts[Math.max(0, pts.length - 2)] : [head[0] - dx * 22, head[1] - dy * 22];
+    // rozet gövdenin ortasında (kafada değil); tek hücreli okta hücre merkezinin biraz gerisinde
+    const bi = pts.length >= 3 ? Math.floor((pts.length - 2) / 2) : 0;
+    const mid = single ? [head[0] - dx * 20, head[1] - dy * 20] : pts[bi];
     if (a.type === "lock" || a.keyColor != null) {
       const isLock = a.type === "lock";
       const open = isLock && state && (state.keyOpen & (1 << a.lc));
       const kc = this.kcols[isLock ? a.lc : a.keyColor];
-      const b = el("g", { transform: `translate(${mid[0]},${mid[1]})` }, g);
-      el("circle", { r: 25, fill: "#0b1328", stroke: kc, "stroke-width": 5 }, b);
+      const b = el("g", { transform: `translate(${mid[0]},${mid[1]})${single ? " scale(.86)" : ""}`, class: isLock ? "badge-lock" : "badge-key" }, g);
       if (isLock) {
-        el("path", { d: open ? "M-9 -3 V-10 a9 9 0 0 1 18 0 V-14" : "M-9 -3 V-10 a9 9 0 0 1 18 0 V-3", fill: "none", stroke: open ? kc : "#fff", "stroke-width": 4.5, transform: open ? "translate(0,-3)" : undefined }, b);
-        el("rect", { x: -13, y: -4, width: 26, height: 20, rx: 4, fill: open ? kc : "#fff" }, b);
-        keyGlyph(b, KEYSHAPE[a.lc], 0, 6, 5, "#0b1328");
+        // kilit: koyu yuvarlatılmış kare + renkli kalın çerçeve + beyaz asma kilit + şekil
+        el("rect", { x: -37, y: -37, width: 74, height: 74, rx: 18, fill: "#0b1328", stroke: kc, "stroke-width": 8 }, b);
+        el("path", { d: open ? "M-13 -5 V-15 a13 13 0 0 1 26 0 V-20" : "M-13 -5 V-15 a13 13 0 0 1 26 0 V-5", fill: "none", stroke: open ? kc : "#fff", "stroke-width": 7, "stroke-linecap": "round", transform: open ? "translate(0,-3)" : undefined }, b);
+        el("rect", { x: -20, y: -6, width: 40, height: 30, rx: 7, fill: open ? kc : "#fff" }, b);
+        keyGlyph(b, KEYSHAPE[a.lc], 0, 9, 8, "#0b1328");
       } else {
-        el("circle", { cx: -7, cy: 0, r: 8, fill: "none", stroke: "#fff", "stroke-width": 4.5 }, b);
-        el("path", { d: "M1 0 H16 M11 0 V7 M16 0 V6", stroke: "#fff", "stroke-width": 4.5, "stroke-linecap": "round" }, b);
-        keyGlyph(b, KEYSHAPE[a.keyColor], -7, 0, 3.4, kc);
+        // anahtar: renkli dolu daire + koyu anahtar + beyaz halka
+        el("circle", { r: 37, fill: kc, stroke: "#fff", "stroke-width": 6 }, b);
+        el("circle", { cx: -12, cy: 0, r: 12, fill: "none", stroke: "#0b1328", "stroke-width": 7 }, b);
+        el("path", { d: "M0 0 H26 M17 0 V11 M25 0 V10", stroke: "#0b1328", "stroke-width": 7, "stroke-linecap": "round" }, b);
+        keyGlyph(b, KEYSHAPE[a.keyColor], -12, 0, 4.5, "#0b1328");
       }
     }
     if (flags.stuck) a.cells.forEach(cc => { const [x, y] = xy(cc, w); el("rect", { x: x * S + 6, y: y * S + 6, width: S - 12, height: S - 12, rx: 18, fill: "none", stroke: "var(--bad)", "stroke-width": 6, "stroke-dasharray": "10 8" }, g); });
@@ -205,7 +213,7 @@ export class Board {
     const [dx, dy] = V[a.dir];
     const cells = rayLen + a.cells.length + 1;
     const dist = cells * S;
-    const dur = reduce ? 80 : Math.min(520, 180 + 22 * cells);
+    const dur = reduce ? 80 : Math.min(650, 380 + 11 * cells) * (Board.timeScale || 1);
     const anim = g.animate(reduce
       ? [{ opacity: 1 }, { opacity: 0 }]
       : [{ transform: "translate(0px,0px)", opacity: 1 }, { transform: `translate(${dx * dist * 0.75}px,${dy * dist * 0.75}px)`, opacity: 1, offset: 0.75 }, { transform: `translate(${dx * dist}px,${dy * dist}px)`, opacity: 0 }],
@@ -251,7 +259,7 @@ export class Board {
     const eyes = this.opts.eyes !== false ? el("g", {}, g) : null;
     if (eyes) [1, -1].forEach(sg => { el("ellipse", { cx: -8, cy: 13 * sg, rx: 10, ry: 10, fill: "#fff" }, eyes); el("circle", { cx: -5, cy: 13 * sg, r: 5, fill: "#0b1328" }, eyes); });
     const cells = rayCells.length + a.cells.length + 1;
-    const dur = Math.min(450, 250 + 8 * cells) * (Board.timeScale || 1);
+    const dur = Math.min(650, 380 + 11 * cells) * (Board.timeScale || 1);   // v0.2.2: ~1.5x yavaş (400-650 ms)
     const t0 = performance.now();
     const frame = (now) => {
       const k = Math.min(1, (now - t0) / dur);
@@ -273,6 +281,24 @@ export class Board {
     };
     requestAnimationFrame(frame);
     return true;
+  }
+  // Kazanma kutlaması: tahtanın ortasından renkli kıvılcımlar + tahtada parlama halkası
+  celebrate() {
+    const w = this.L.w * S, h = this.L.h * S, cx = w / 2, cy = h / 2;
+    const g = el("g", { class: "celebrate" }, this.svg);
+    const ring = el("circle", { cx, cy, r: 10, fill: "none", stroke: "var(--brand)", "stroke-width": 14, opacity: .9 }, g);
+    ring.animate([{ r: 10, opacity: .9 }, { r: Math.max(w, h) * 0.75, opacity: 0 }], { duration: 900, easing: "cubic-bezier(.2,.8,.2,1)", fill: "forwards" });
+    const cols = [...this.cols, "#ffffff", "#ffd166"];
+    for (let i = 0; i < 28; i++) {
+      const ang = (i / 28) * Math.PI * 2 + (i % 3) * 0.2, dist = Math.max(w, h) * (0.3 + (i % 5) * 0.06);
+      const sz = 30 + (i % 4) * 12;
+      const p = i % 2 ? el("rect", { x: cx - sz / 2, y: cy - sz / 2, width: sz, height: sz * 0.6, rx: 4, fill: cols[i % cols.length] }, g)
+                      : el("circle", { cx, cy, r: sz / 2, fill: cols[i % cols.length] }, g);
+      p.style.transformOrigin = `${cx}px ${cy}px`; p.style.transformBox = "view-box";
+      p.animate([{ transform: "translate(0,0) rotate(0deg) scale(.4)", opacity: 1 }, { transform: `translate(${Math.cos(ang) * dist}px,${Math.sin(ang) * dist}px) rotate(${(i % 2 ? 1 : -1) * 260}deg) scale(1)`, opacity: 1, offset: .7 }, { transform: `translate(${Math.cos(ang) * dist * 1.1}px,${Math.sin(ang) * dist * 1.1 + 80}px) rotate(${(i % 2 ? 1 : -1) * 320}deg) scale(.8)`, opacity: 0 }],
+        { duration: 1000 + (i % 4) * 80, easing: "cubic-bezier(.15,.7,.3,1)", fill: "forwards" });
+    }
+    setTimeout(() => g.remove(), 1200);
   }
   bump(id, reduce) {
     const g = this.groups.get(id);

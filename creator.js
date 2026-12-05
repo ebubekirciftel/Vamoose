@@ -63,9 +63,9 @@ export class Creator {
   close() { this.active = false; }
   snapshot() { return JSON.parse(JSON.stringify(this.L)); }
   push() { this.hist.push(JSON.stringify(this.L)); this.redo = []; if (this.hist.length > 30) this.hist.shift(); }
-  toast(msg) {
+  toast(msg, ms = 1800) {
     const t = $("cr-toast"); t.textContent = msg; t.className = "toast info"; t.hidden = false;
-    clearTimeout(this._t); this._t = setTimeout(() => { t.hidden = true; }, 1800);
+    clearTimeout(this._t); this._t = setTimeout(() => { t.hidden = true; }, ms);
   }
   normalize() {
     this.L.arrows.forEach((a, i) => { a.id = i; });
@@ -156,24 +156,29 @@ export class Creator {
     const keep = [0.4, 0.68, 1][dens], lenAvg = [2.6, 2.4, 2.3][dens];
     let g = null, seed = (Date.now() ^ (Math.random() * 4294967296)) >>> 0;
     const params = { w, h, lenAvg, maxLen: 6, locks: sp === 1 ? (w >= 9 ? 2 : 1) : 0, mirrors: sp === 2 ? Math.max(1, Math.round(w * h / 40)) : 0, maxHoles: Math.max(2, Math.round(w * h * 0.04)), attempts: 40 };
-    for (let k = 0; k < 12 && !g; k++) g = generate((seed + k * 7919) >>> 0, params);
+    const wantOk = (x) => x && (!params.locks || x.level.arrows.some(a => a.type === "lock")) && (!params.mirrors || (x.level.floor || []).length > 0);
+    for (let k = 0; k < 12 && !wantOk(g); k++) g = generate((seed + k * 7919) >>> 0, params);
+    if (!wantOk(g)) g = null;
     let note = "";
-    if (!g && sp) { g = generate(seed, { ...params, locks: 0, mirrors: 0 }); note = "Bu boyutta özel öğe sığmadı"; }
+    if (!g && sp) { g = generate(seed, { ...params, locks: 0, mirrors: 0 }); note = sp === 1 ? "Bu tahtaya kilit sığmadı: kilitsiz dolduruldu" : "Bu tahtaya ayna sığmadı: aynasız dolduruldu"; }
     if (!g) { this.toast("Doldurulamadı, tekrar dene"); return; }
     const L = g.level;
     // Seyrek/Orta: bazı okları çıkar. Ok çıkarmak çözülebilirliği bozmaz (hiçbir şey tahtaya ok eklemez); anahtarı giden kilit normale döner.
     if (keep < 1) {
       const rnd = ((a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; })(seed ^ 0x5bd1e995);
       const target = Math.max(3, Math.round(L.arrows.length * keep));
-      const idx = L.arrows.map((_, i) => i);
+      // kilitli ok ve anahtarı asla çıkarılmaz: seçilen özel öğe tahtada kalsın
+      const idx = L.arrows.map((_, i) => i).filter(i => L.arrows[i].type !== "lock" && L.arrows[i].keyColor == null);
       for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
-      const drop = new Set(idx.slice(0, L.arrows.length - target));
+      const drop = new Set(idx.slice(0, Math.max(0, L.arrows.length - target)));
       L.arrows = L.arrows.filter((_, i) => !drop.has(i));
     }
     this.push();
     this.L = { v: 1, w, h, arrows: L.arrows, floor: L.floor, art: null, meta: { title: "", author: "", gen: 1 } };
     this.changed(true);
-    this.toast(note || `${this.L.arrows.length} ok yerleştirildi`);
+    const nl = this.L.arrows.filter(a => a.type === "lock").length, nm = (this.L.floor || []).length;
+    store.update("stats", s => { s.randomFills++; });
+    this.toast(note || `${this.L.arrows.length} ok yerleştirildi` + (nl ? ` · ${nl} kilit` : "") + (nm ? ` · ${nm} ayna` : ""), note ? 3200 : undefined);
   }
 
   // ---------- düzenleme ----------

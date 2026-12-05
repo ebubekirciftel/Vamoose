@@ -1,11 +1,12 @@
-// Vamoose v0.2.1 — uygulama: ekranlar, ilerleme, günlük, linkler, paylaşım.
+// Vamoose v0.2.2 — uygulama: ekranlar, ilerleme, günlük, linkler, paylaşım, rapor.
 import { decodeLink, encodeResult, ERR_TR } from "./codec.js";
 import { colorize } from "./generator.js";
-import { dayNumber, weekdayOf, generateDaily } from "./daily.js";
+import { dayNumber, weekdayOf, dateOf, generateDaily } from "./daily.js";
+import { heartsFor } from "./rules.js";
 import { verifyInWorker } from "./verify.js";
 import { rate } from "./calibrate.js";
 import { CONFIG } from "./config.js";
-import { store } from "./store.js";
+import { store, codeHash } from "./store.js";
 import { Game } from "./game.js";
 import { Creator, levelCode } from "./creator.js";
 import { Board } from "./board.js";
@@ -13,7 +14,14 @@ import { PRESETS, fmtTime, baseUrl, dailyCard, shareText, copyText, softBreak } 
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const BOOK_N = 40;
+const BOOK_N = 60;
+const DAILY_PRE = 366;     // önceden üretilmiş günlük sayısı
+// Logo sayfasındaki "Yakında" listesi. Liste değişince YAKINDA_REV artar, logoda nokta + ışık yeniden görünür.
+const YAKINDA_REV = 1;
+const YAKINDA = [
+  ["2. kitap", "60. bölümden sonra daha zor, daha heyecanlı bölümler"],
+  ["Rövanş", "Düellodan sonra tek dokunuşla rövanş linki at"],
+];
 const COACH = {
   1: "Bir oka dokun: önü boşsa kayıp gider.",
   2: "Önü kapalı ok çıkamaz. Önce yolunu kesen oku çıkar.",
@@ -36,6 +44,7 @@ const better = (a, b) => !b || a.heartsSpent < b.heartsSpent || (a.heartsSpent =
 const recStr = (r) => `${r.heartsSpent} can · ${r.moves} hamle · ${fmtTime(r.sec)}`;
 const starsSvg = (n) => [0, 1, 2].map(i => `<svg><use href="#i-star${i < n ? "" : "-off"}"/></svg>`).join("");
 const raceScore = (r) => [r.misses + r.undos, r.hints, r.sec];
+const fmtDate = (dn) => { const d = dateOf(dn, CONFIG.DAY1); return `${d.d} ${MONTHS[d.m]}`; };
 function raceWinner(me, them) {
   const a = raceScore(me), b = raceScore(them);
   for (let i = 0; i < 3; i++) { if (a[i] < b[i]) return 1; if (a[i] > b[i]) return -1; }
@@ -60,24 +69,51 @@ class App {
     window.addEventListener("appinstalled", () => { store.update("install", v => { v.installed = true; }); this.deferredInstall = null; this.renderInstallCard(); if (!$("sheet").hidden && this._installOpen) this.closeSheet(); });
     this._ignore = 0;
     window.addEventListener("hashchange", () => this.openHash());
+    // logo sayfası: yalnızca arka plana dokununca kapanır (sayfanın içindeki dokunuşlar kapatmaz)
+    $("about").addEventListener("click", (e) => { if (e.target === $("about")) this.closeAbout(); });
+    $("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) this.closeSheet(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("about").hidden) this.closeAbout(); else if (!$("sheet").hidden) this.closeSheet(); } });
   }
   async init() {
-    const [lv, dl] = await Promise.all([fetch("levels.json").then(r => r.json()), fetch("dailies.json").then(r => r.json())]);
-    this.levelCodes = lv.levels.map(l => l.code);
-    this.dailyCodes = dl.dailies;
+    try {
+      const get = (u) => fetch(u).then(r => { if (!r.ok) throw new Error(u + " " + r.status); return r.json(); });
+      const [lv, dl] = await Promise.all([get("levels.json"), get("dailies.json")]);
+      if (!lv || !Array.isArray(lv.levels) || !lv.levels.length || !dl || !Array.isArray(dl.dailies)) throw new Error("data");
+      this.levelCodes = lv.levels.map(l => l.code);
+      this.dailyCodes = dl.dailies;
+    } catch (e) {
+      // ağ yok ve önbellek de yoksa: boş ana sayfa yerine açık bir hata + yeniden dene
+      $("boot").hidden = false;
+      $("boot-retry").onclick = () => { $("boot").hidden = true; this.init(); };
+      return;
+    }
+    $("boot").hidden = true;
     this.book = [];
+    this.track();
     if (!this.openHash()) this.show("home");
   }
+  // Rapor için: açılan gün numaraları, ilk açılış, ana ekrandan açılma
+  track() {
+    const { dn } = this.today();
+    store.update("stats", s => {
+      if (!s.firstOpen) s.firstOpen = Date.now();
+      if (!s.opened.includes(dn)) s.opened.push(dn);
+      if (this.isStandalone()) s.standaloneSeen = true;
+    });
+  }
+  levelStat(key, fn) { store.update("levels", L => { const x = L[key] || { w: 0, l: 0, s: 0, t: 0, h: 0, hi: 0, u: 0, sk: 0, m: 0 }; fn(x); L[key] = x; }); }
   bookLevel(n) { return this.book[n] || (this.book[n] = decodeCode(this.levelCodes[n - 1])); }
   today() {
     const dn = dayNumber(Date.now(), CONFIG.DAY1);
-    const pn = dn >= 1 ? dn : ((dn - 1) % 120 + 120) % 120 + 1;     // yayından önce: deneme günlüğü
+    // yayından önce: deneme günlüğü (ilk 3 haftanın yumuşak bölümleri döner). Deneme ipucu ve seri kazandırmaz.
+    const pn = dn >= 1 ? dn : ((dn - 1) % 21 + 21) % 21 + 1;
     return { dn, pn, practice: dn < 1 };
   }
   dailyLevel(pn) {
     const code = this.dailyCodes[pn - 1];
     return code ? decodeCode(code) : colorize(generateDaily(pn, CONFIG.DAY1));
   }
+  dailyHash(pn) { const c = this.dailyCodes[pn - 1]; return c ? codeHash(c) : "g" + pn; }
 
   // ---------- ekran yönetimi ----------
   isScreen(s) { return this.screen === s; }
@@ -85,6 +121,7 @@ class App {
     if (this.screen === "game" && name !== "game") this.game.stop();
     if (this.screen === "creator" && name !== "creator") this.creator.close();
     this.screen = name;
+    $("about").hidden = true;
     document.querySelectorAll(".screen").forEach(s => s.classList.toggle("on", s.id === "s-" + name));
     this.closeSheet(true);
     if (name === "home") { this.renderHome(); this.renderInstallCard(); }
@@ -96,7 +133,7 @@ class App {
   // biz de önce alt sayfayı/modalı kapatırız, sonra bir ekran geri döneriz ve tuzağı yeniden kurarız.
   // Ana sayfada tuzak yoktur: geri tuşu normal şekilde uygulamadan çıkar. Bölüm ortasında asla doğrudan çıkmaz (onay sorar).
   syncTrap() {
-    const need = this.screen !== "home" || !$("sheet").hidden;
+    const need = this.screen !== "home" || !$("sheet").hidden || !$("about").hidden;
     const has = !!(history.state && history.state.vt);
     if (need && !has) { if (this._ignore > 0) { setTimeout(() => this.syncTrap(), 60); return; } history.pushState({ vt: 1 }, ""); }
     else if (!need && has) { this._ignore = (this._ignore || 0) + 1; history.back(); }
@@ -124,7 +161,8 @@ class App {
   back() {
     if (this._ignore > 0) { this._ignore--; return; }          // kendi history.back() çağrımız
     if (!$("sheet").hidden) { this.closeSheet(true); this.syncTrap(); return; }
-    if (this.screen === "game" && !$("g-nohearts").hidden) { $("g-nohearts").hidden = true; this.syncTrap(); return; }
+    if ($("about") && !$("about").hidden) { this.closeAbout(); this.syncTrap(); return; }
+    if (this.screen === "game" && !$("g-nohearts").hidden) { this.game.doRestart(true); $("g-nohearts").hidden = true; this.syncTrap(); return; }
     if (this.isMidLevel()) { this.confirmLeave(); this.syncTrap(); return; }
     if (this.screen !== "home") { this.goParent(); this.syncTrap(); }
   }
@@ -135,13 +173,18 @@ class App {
       case "book": this.renderBook(); this.show("book"); break;
       case "continue": this.playBook(Math.min(BOOK_N, store.get("save").maxLevel + 1)); break;
       case "daily": this.openDaily(); break;
-      case "creator": this.openCreator(); break;
+      case "creator": store.update("stats", s => { s.creatorOpens++; }); this.openCreator(); break;
       case "duel": this.renderDuel(); this.show("list"); break;
       case "mylevels": this.renderMine(); this.show("list"); break;
       case "leave-game": if (this.isMidLevel()) this.confirmLeave(); else this.goParent(); break;
       case "close-sheet": this.closeSheet(); break;
       case "install": this.installNow(); break;
       case "install-steps": this.openInstallSteps(); break;
+      case "about": this.openAbout(); break;
+      case "close-about": this.closeAbout(); break;
+      case "share-app": this.share(`Vamoose: oka dokun, yolu açıksa kaçar. Reklamsız bulmaca, her gün yeni bölüm.\n${baseUrl()}`); break;
+      case "report": this.copyReport(); break;
+      case "reload": location.reload(); break;
       case "install-dismiss": store.update("install", v => { v.dismissed = true; }); this.renderInstallCard(); this.toast("Ayarlar’dan istediğin zaman ekleyebilirsin"); break;
     }
   }
@@ -160,34 +203,39 @@ class App {
   renderHome() {
     const save = store.get("save"), daily = store.get("daily");
     const next = Math.min(BOOK_N, save.maxLevel + 1);
-    const done = save.maxLevel >= BOOK_N;
-    $("home-book-count").textContent = `${Math.min(save.maxLevel, BOOK_N)} / ${BOOK_N}`;
+    const doneN = Math.min(save.maxLevel, BOOK_N), done = save.maxLevel >= BOOK_N;
+    $("home-book-count").textContent = doneN;
+    $("home-book-of").textContent = `/ ${BOOK_N}`;
     $("home-book-title").textContent = done ? "Kitap bitti" : `Bölüm ${next}`;
-    $("home-book-prog").style.width = (Math.min(save.maxLevel, BOOK_N) / BOOK_N * 100) + "%";
-    $("home-book-note").textContent = done ? "Yeni bölümler 2. fazda" : next <= 5 ? "Öğretici: can gitmez" : next < 21 ? "Kilitli oklar bölüm 21’de geliyor" : next < 31 ? "Aynalar bölüm 31’de geliyor" : "Kitabın son bölümleri";
+    const ring = $("home-book-ring"), C = 2 * Math.PI * 26;
+    ring.style.strokeDasharray = `${C}`; ring.style.strokeDashoffset = `${C * (1 - doneN / BOOK_N)}`;
+    $("home-book-note").textContent = done ? "2. kitap yakında" : next <= 5 ? "Öğretici: can gitmez" : next < 21 ? "Kilitli oklar 21. bölümde" : next < 31 ? "Aynalar 31. bölümde" : next < 41 ? "41’den sonra kilit ve ayna karışık" : "Kitabın en zor bölümleri";
     $("home-continue").textContent = done ? "Tekrar" : save.maxLevel ? "Devam" : "Başla";
     const { dn, pn, practice } = this.today();
     const streak = this.streakNow();
-    $("home-streak").querySelector("span").textContent = `${streak} gün`;
+    $("home-streak").querySelector("span").textContent = streak;
+    $("home-streak").classList.toggle("hot", streak > 0);
     $("home-streak").setAttribute("aria-label", `${streak} günlük seri`);
-    const now = new Date();
-    $("home-daily-date").textContent = `${now.getDate()} ${MONTHS[now.getMonth()]}`;
-    $("home-daily-eyebrow").textContent = practice ? "Günlük bulmaca · deneme" : "Günlük bulmaca";
+    // tarih ve hafta: cihaz saatinden değil, gün numarasından (TR saatiyle aynı gün)
+    $("home-daily-date").textContent = fmtDate(dn);
+    $("home-daily-eyebrow").textContent = practice ? "Günlük · deneme" : `Günlük #${pn}`;
     const res = daily.results[dn];
-    const won = daily.wins.includes(dn);
-    $("home-daily-title").textContent = won ? `Günlük #${pn} tamam` : "Bugünün bölümü";
-    if (this._dailyDiff?.pn !== pn) this._dailyDiff = { pn, label: (() => { try { return rate(this.dailyLevel(pn)).label || ""; } catch { return ""; } })() };
-    $("home-daily-diff").textContent = won ? "Kartı paylaş" : this._dailyDiff.label;
-    const wd = (new Date().getDay() + 6) % 7;
+    $("home-daily-title").textContent = res ? (res.mistakes === 0 ? "Hatasız bitti!" : `${res.mistakes} hatayla bitti`) : "Bugünün bulmacası";
+    if (this._dailyDiff?.pn !== pn) this._dailyDiff = { pn, ...(() => { try { const L = this.dailyLevel(pn); return { label: rate(L).label || "", size: `${L.w}×${L.h} · ${L.arrows.length} ok` }; } catch { return { label: "", size: "" }; } })() };
+    const dd = $("home-daily-diff"); dd.textContent = this._dailyDiff.label; dd.dataset.l = this._dailyDiff.label;
+    $("home-daily-size").textContent = this._dailyDiff.size;
+    $("home-daily-cta").textContent = res ? "Kartı paylaş" : "Oyna";
+    $("home-hero").classList.toggle("done", !!res);
+    const wd = weekdayOf(dn, CONFIG.DAY1);
     $("home-week").innerHTML = DAYS.map((d, i) => {
-      const k = dn - wd + i;
-      const cls = daily.wins.includes(k) ? "done" : (daily.results[k] && daily.results[k].lost) ? "lost" : "";
-      return `<span class="${cls}${k === dn ? " today" : ""}">${d}</span>`;
+      const k = dn - wd + i, r = daily.results[k];
+      const cls = r ? (r.mistakes === 0 ? "done perfect" : "done") : k < dn && k >= 1 ? "miss" : "";
+      return `<span class="${cls}${k === dn ? " today" : ""}" title="${fmtDate(k)}">${d}</span>`;
     }).join("");
     const mine = store.get("custom");
-    $("home-my-count").textContent = mine.length ? `Yaptığın ${mine.length} bölüm · en fazla 50` : "Henüz bölüm yapmadın";
-    $("home-hints").innerHTML = `<b>${save.hints} ipucu</b> <span class="muted">· 5 kusursuz bölümde +1</span>`;
-    void res;
+    $("home-my-count").textContent = mine.length ? `${mine.length} bölüm` : "Henüz yok";
+    $("home-hints").textContent = save.hints;
+    this.renderLogoHint();
   }
   streakNow() {
     const d = store.get("daily"), { dn } = this.today();
@@ -197,47 +245,47 @@ class App {
   // ---------- kitap ----------
   renderBook() {
     const save = store.get("save");
-    $("book-sub").textContent = `${Math.min(save.maxLevel, BOOK_N)} / ${BOOK_N} bölüm bitti · yıldızlar kalan candan gelir`;
+    $("book-sub").textContent = `${Math.min(save.maxLevel, BOOK_N)} / ${BOOK_N} bölüm bitti · can kaybetmeden bitir, 3 yıldız al`;
     const next = save.maxLevel + 1;
     $("book-grid").innerHTML = Array.from({ length: BOOK_N }, (_, i) => {
       const n = i + 1, r = save.records["B" + n];
       const locked = n > next;
       const skipped = !r && (save.skipped || []).includes(n);
-      const tag = skipped ? "atlandı" : n <= 5 ? "öğretici" : n === 21 ? "kilit" : n === 31 ? "ayna" : "";
+      const tag = skipped ? "atlandı" : n <= 5 ? "öğretici" : n === 21 ? "kilit" : n === 31 ? "ayna" : n === 41 ? "karışık" : n === BOOK_N ? "final" : "";
       return `<button class="lvl${n === next ? " next" : ""}${locked ? " locked" : ""}" data-n="${n}" ${locked ? "disabled aria-disabled=true" : ""} aria-label="Bölüm ${n}${r ? ", " + r.stars + " yıldız" : ""}">${n}<span class="st">${r ? "★".repeat(r.stars) + "☆".repeat(3 - r.stars) : ""}</span>${tag && !r ? `<span class="tag">${tag}</span>` : ""}</button>`;
     }).join("");
     $("book-grid").onclick = (e) => { const b = e.target.closest(".lvl"); if (b && !b.disabled) this.playBook(+b.dataset.n); };
   }
   playBook(n, extra = {}) {
     const L = this.bookLevel(n);
-    this.game.start({ mode: "book", ref: "B" + n, n, level: L, title: `Bölüm ${n}`, tutorial: n <= 5, coach: COACH[n], autoHint: n === 1, ...extra });
+    this.game.start({ mode: "book", ref: "B" + n, hash: codeHash(this.levelCodes[n - 1]), n, level: L, title: `Bölüm ${n}`, tutorial: n <= 5, coach: COACH[n], autoHint: n === 1, ...extra });
     this.show("game");
   }
 
   // ---------- günlük ----------
   openDaily() {
     const { dn, pn, practice } = this.today();
-    if (store.get("daily").wins.includes(dn)) { this.renderDailyShare(store.get("settings").colorblind); this.show("daily-share"); return; }
+    if (store.get("daily").results[dn]) { this.renderDailyShare(store.get("settings").colorblind); this.show("daily-share"); return; }
     this.playDaily(pn, { dn, practice });
   }
   playDaily(pn, o = {}) {
     const L = this.dailyLevel(pn);
-    const wd = weekdayOf(pn, CONFIG.DAY1);
     const special = L.arrows.some(a => a.type === "lock") ? "Bugün kilitli ok var: aynı renk anahtar ok önce çıkmalı." : (L.floor || []).length ? "Bugün ayna var: ışını 90° çevirir." : null;
-    this.game.start({ mode: o.dn != null ? "daily" : "daily-old", ref: "D" + pn, pn, dn: o.dn, practice: o.practice, level: L, title: `Günlük #${pn}`, coach: special, timerOnStart: o.timerOnStart, resume: o.resume, race: o.race });
-    void wd;
+    const coach = [special, "Günlükte can yok, kaybetmek yok: puanın hata sayın."].filter(Boolean).join(" ");
+    this.game.start({ mode: o.dn != null ? "daily" : "daily-old", ref: "D" + pn, hash: this.dailyHash(pn), pn, dn: o.dn, practice: o.practice, noLose: true, level: L, title: o.practice ? `Günlük #${pn} · deneme` : `Günlük #${pn}`, coach, timerOnStart: o.timerOnStart, resume: o.resume, race: o.race });
     this.show("game");
   }
   renderDailyShare(cb) {
     const { dn, pn, practice } = this.today();
     const d = store.get("daily");
     const r = d.results[dn];
-    $("ds-title").textContent = `Günlük #${pn} ${r && !r.lost ? "tamam" : ""}`.trim();
+    $("ds-title").textContent = `Günlük #${pn}${practice ? " · deneme" : ""} tamam`;
     if (!r) return;
-    $("ds-hearts").textContent = r.lost ? 0 : r.hearts;
+    $("ds-hearts").textContent = r.mistakes;
     $("ds-time").textContent = fmtTime(r.sec);
     $("ds-streak").textContent = this.streakNow();
-    const text = dailyCard({ n: pn, hearts: r.lost ? 0 : r.hearts, sec: r.sec, log: r.log, hints: r.hints, streak: this.streakNow(), lost: r.lost, cb, practice });
+    $("ds-badge").textContent = r.mistakes === 0 ? "✨ Hatasız!" : r.mistakes <= 2 ? "Çok iyi!" : "Bitti!";
+    const text = dailyCard({ n: pn, mistakes: r.mistakes, sec: r.sec, log: r.log, hints: r.hints, streak: practice ? 0 : this.streakNow(), cb, practice });
     this.dsText = text;
     $("ds-bubble").textContent = softBreak(text);
     const now = new Date();
@@ -260,19 +308,44 @@ class App {
       $("nh-note").hidden = spec.n >= BOOK_N || canSkip || !!v.records["B" + spec.n];
       $("nh-skip").onclick = () => {
         store.update("save", s => { s.skipped = s.skipped || []; if (!s.skipped.includes(spec.n)) s.skipped.push(spec.n); s.maxLevel = Math.max(s.maxLevel, spec.n); });
+        this.levelStat("B" + spec.n, x => { x.sk++; });
+        $("g-nohearts").hidden = true;
         this.playBook(spec.n + 1);
       };
     } else { $("nh-skip").hidden = true; $("nh-note").hidden = true; }
-    if (spec.mode === "daily") store.update("daily", d => { if (!d.results[spec.dn]) d.results[spec.dn] = { lost: true, log, hearts: 0, sec: Math.round(this.game.elapsed() / 1000), hints: this.game.S.hintsUsed }; });
+    $("nh-hearts").innerHTML = Array.from({ length: this.game.maxHearts }, () => `<svg><use href="#i-heart-broken"/></svg>`).join("");
+    $("nh-text").textContent = `Tekrar dene deyince bölüm baştan kurulur, ${this.game.maxHearts} canın yine dolu olur.`;
+    this.levelStat(this.statKey(spec), x => { x.l++; x.h += this.game.maxHearts; x.hi += this.game.S.hintsUsed; x.u += this.game.S.undos; });
+    void log;
   }
+  statKey(spec) { return spec.mode === "book" ? "B" + spec.n : spec.mode.startsWith("daily") ? "D" + spec.pn : spec.mode === "test" ? "T" : "L"; }
   onWin(spec, res) {
     let prev = null, isRecord = false;
     if (spec.mode === "test") { this.openCreator(); this.creator.toast("Çözdün! Şimdi paylaşabilirsin."); return; }
-    const recKey = spec.mode === "book" ? "B" + spec.n : spec.mode.startsWith("daily") ? "D" + spec.pn : "L" + (spec.code || "").slice(0, 24);
+    this.levelStat(this.statKey(spec), x => { x.w++; x.t = res.sec; x.s = x.s ? Math.min(x.s, res.sec) : res.sec; x.h += res.heartsSpent; x.hi += res.hints; x.u += res.undos; x.m += res.mistakes; });
+    if (spec.mode === "daily") {
+      // günlük: kaybetmek yok, puan = hata sayısı. Yalnızca ilk bitiş kaydedilir. Deneme günü ipucu/seri vermez.
+      let bonus = 0;
+      store.update("daily", d => {
+        if (d.results[spec.dn]) return;
+        d.results[spec.dn] = { mistakes: res.mistakes, sec: res.sec, hints: res.hints, log: res.log, practice: !!spec.practice };
+        if (spec.practice || spec.dn < 1) return;
+        d.streak = d.lastWinDay === spec.dn - 1 && d.lastWinDay !== 0 ? d.streak + 1 : 1;
+        d.lastWinDay = spec.dn; d.best = Math.max(d.best, d.streak);
+        if (!d.wins.includes(spec.dn)) d.wins.push(spec.dn);
+        bonus = 1 + (d.streak === 7 ? 1 : 0) + (d.streak === 30 ? 3 : 0);
+      });
+      if (bonus) { store.update("save", s => { s.hints += bonus; }); this.toast(`Günlük tamam: +${bonus} ipucu`); }
+      if (!spec.race) { this.renderDailyShare(store.get("settings").colorblind); this.show("daily-share"); return; }
+    }
+    const recKey = spec.mode === "book" ? "B" + spec.n : spec.mode.startsWith("daily") ? "D" + spec.pn : "L" + codeHash(spec.code || "");
+    const oldKey = spec.code ? "L" + spec.code.slice(0, 24) : null;           // v0.2.1 anahtarı (göç)
     store.update("save", s => {
-      prev = s.records[recKey] || null;
-      if (better(res, prev)) { s.records[recKey] = { stars: Math.max(res.stars, prev ? prev.stars : 0), heartsSpent: res.heartsSpent, moves: res.moves, sec: res.sec }; isRecord = !!prev; }
-      else s.records[recKey].stars = Math.max(prev.stars, res.stars);
+      prev = s.records[recKey] || (oldKey && s.records[oldKey]) || null;
+      const last = { misses: res.misses, undos: res.undos, hints: res.hints, sec: res.sec };
+      if (better(res, prev)) { s.records[recKey] = { stars: Math.max(res.stars, prev ? prev.stars : 0), heartsSpent: res.heartsSpent, moves: res.moves, sec: res.sec, last }; isRecord = !!prev; }
+      else s.records[recKey] = { ...prev, stars: Math.max(prev.stars, res.stars), last };
+      if (oldKey && oldKey !== recKey) delete s.records[oldKey];
       if (spec.mode === "book") {
         if (spec.n <= s.maxLevel + 1) s.maxLevel = Math.max(s.maxLevel, spec.n);
         if (res.flawless && !s.flawless.includes(spec.n)) {
@@ -281,21 +354,6 @@ class App {
         }
       }
     });
-    if (spec.mode === "daily") {
-      let bonus = 0;
-      store.update("daily", d => {
-        const first = !d.wins.includes(spec.dn);
-        if (!d.results[spec.dn]) d.results[spec.dn] = { lost: false, log: res.log, hearts: res.hearts, sec: res.sec, hints: res.hints };
-        if (first) {
-          d.streak = d.lastWinDay === spec.dn - 1 && d.lastWinDay !== 0 ? d.streak + 1 : 1;
-          d.lastWinDay = spec.dn; d.best = Math.max(d.best, d.streak); d.wins.push(spec.dn);
-          if (d.wins.length > 400) d.wins = d.wins.slice(-400);
-          bonus = 1 + (d.streak === 7 ? 1 : 0) + (d.streak === 30 ? 3 : 0);
-        }
-      });
-      if (bonus) { store.update("save", s => { s.hints += bonus; }); this.toast(`Günlük tamam: +${bonus} ipucu`); }
-      if (!spec.race) { this.renderDailyShare(store.get("settings").colorblind); this.show("daily-share"); return; }
-    }
     this.renderComplete(spec, res, prev, isRecord);
     this.show("complete");
   }
@@ -305,7 +363,11 @@ class App {
     $("c-stars").innerHTML = starsSvg(res.stars);
     $("c-stars").setAttribute("aria-label", `3 üzerinden ${res.stars} yıldız`);
     $("c-record-wrap").hidden = !isRecord;
-    $("c-hearts").textContent = res.heartsSpent;
+    const dailyish = spec.mode.startsWith("daily");
+    $("c-hearts").textContent = dailyish ? res.mistakes : res.heartsSpent;
+    $("c-hearts-l").textContent = dailyish ? "hata" : "can harcandı";
+    $("c-title").textContent = res.mistakes === 0 ? "Kusursuz!" : res.stars >= 2 ? "Tahta temiz!" : "Bitti!";
+    const cs = $("s-complete"); cs.classList.remove("party"); void cs.offsetWidth; cs.classList.add("party");
     $("c-moves").textContent = res.moves;
     $("c-time").textContent = fmtTime(res.sec);
     $("c-prev").textContent = prev ? `Önceki rekor: ${recStr(prev)}` : "";
@@ -326,7 +388,7 @@ class App {
     let sel = 0;
     const line2 = () => {
       const what = spec.mode === "book" ? `Bölüm ${spec.n}` : spec.mode.startsWith("daily") ? `Günlük #${spec.pn}` : (spec.level.meta.title ? `“${spec.level.meta.title}”` : `${spec.level.arrows.length} ok`);
-      return `Vamoose · ${what} · ben: ${res.heartsSpent ? res.heartsSpent + " can" : "hatasız"}, ${fmtTime(res.sec)}`;
+      return `Vamoose · ${what} · ben: ${res.mistakes ? res.mistakes + " hata" : "hatasız"}, ${fmtTime(res.sec)}`;
     };
     const card = () => `${PRESETS[sel]}\n${line2()}\n${link}`;
     const pr = $("c-presets");
@@ -336,8 +398,10 @@ class App {
     $("c-share").innerHTML = `<svg><use href="#i-share"/></svg>${spec.race ? "Düello at" : "Meydan oku"}`;
     $("c-share").onclick = () => this.share(card());
     const nx = $("c-next");
-    if (spec.mode === "book" && spec.n < BOOK_N) { nx.textContent = "Sonraki"; nx.onclick = () => this.playBook(spec.n + 1); }
-    else { nx.textContent = "Ana sayfa"; nx.onclick = () => this.show("home"); }
+    const hasNext = spec.mode === "book" && spec.n < BOOK_N;
+    nx.hidden = !hasNext;
+    if (hasNext) { nx.innerHTML = `Sonraki bölüm<svg><use href="#i-next"/></svg>`; nx.onclick = () => this.playBook(spec.n + 1); }
+    $("c-home").onclick = () => this.show("home");
   }
 
   // ---------- yapıcı ----------
@@ -374,6 +438,7 @@ class App {
         if (list.length >= 50) { this.toast("Koleksiyon dolu (50). Bölümlerim’den birini sil."); }
         else { list.unshift({ id: Date.now().toString(36), payload: code, title: nm, w: level.w, h: level.h, n: level.arrows.length, diff: status.difficulty ? status.difficulty.label : "", createdAt: Date.now(), shares: 1 }); store.set("custom", list); }
       }
+      store.update("stats", s => { s.creatorShares++; });
       this.share(t);
     };
   }
@@ -399,7 +464,7 @@ class App {
     };
   }
   playCustom(L, code, title, extra = {}) {
-    this.game.start({ mode: "custom", ref: "L" + code.slice(0, 24), code, level: L, title: title ? `“${title}”` : "Arkadaş bölümü", ...extra });
+    this.game.start({ mode: "custom", ref: "L" + codeHash(code), hash: codeHash(code), code, level: L, title: title ? `“${title}”` : "Arkadaş bölümü", ...extra });
     this.show("game");
   }
   renderDuel() {
@@ -408,14 +473,16 @@ class App {
     const save = store.get("save"), d = store.get("daily"), { dn, pn } = this.today();
     const items = [];
     const dr = d.results[dn];
-    if (d.wins.includes(dn) && dr && !dr.lost) items.push({ t: `Günlük #${pn}`, ref: "D=" + pn, r: { heartsSpent: 3 - dr.hearts, sec: dr.sec, misses: dr.log.filter(k => k === "R").length, undos: dr.log.filter(k => k === "B").length, hints: dr.hints } });
+    if (dr) items.push({ t: `Günlük #${pn}`, ref: "D=" + pn, r: { sec: dr.sec, misses: dr.mistakes, undos: 0, hints: dr.hints } });
+    // düello linki son oyunun gerçek sayılarını taşır (hata, geri al, ipucu, süre)
     for (let n = Math.min(save.maxLevel, BOOK_N); n >= 1; n--) {
       const r = save.records["B" + n]; if (!r) continue;
-      items.push({ t: `Bölüm ${n}`, ref: "B=" + n, r: { heartsSpent: r.heartsSpent, sec: r.sec, misses: r.heartsSpent, undos: 0, hints: 0 }, stars: r.stars });
+      const l = r.last || { misses: r.heartsSpent, undos: 0, hints: 0, sec: r.sec };
+      items.push({ t: `Bölüm ${n}`, ref: "B=" + n, r: { sec: l.sec, misses: l.misses, undos: l.undos, hints: l.hints }, stars: r.stars });
     }
     const body = $("list-body");
     if (!items.length) { body.innerHTML = `<p class="muted">Önce bir bölüm bitir. Ya da kendi bölümünü yap.</p><button class="btn primary block" data-act="continue">Kitaba başla</button><button class="btn block" data-act="creator"><svg><use href="#i-build"/></svg>Bölüm yap</button>`; return; }
-    body.innerHTML = items.map((x, i) => `<div class="item"><div class="row"><b style="flex:1">${esc(x.t)}</b>${x.stars ? `<span class="cap" style="color:var(--brand)">${"★".repeat(x.stars)}${"☆".repeat(3 - x.stars)}</span>` : ""}</div><div class="row"><span class="small muted" style="flex:1">Rekorun: ${x.r.heartsSpent} can · ${fmtTime(x.r.sec)}</span><button class="btn primary" data-i="${i}"><svg><use href="#i-share"/></svg>Gönder</button></div></div>`).join("");
+    body.innerHTML = items.map((x, i) => `<div class="item"><div class="row"><b style="flex:1">${esc(x.t)}</b>${x.stars ? `<span class="cap" style="color:var(--brand)">${"★".repeat(x.stars)}${"☆".repeat(3 - x.stars)}</span>` : ""}</div><div class="row"><span class="small muted" style="flex:1">Son oyunun: ${x.r.misses} hata · ${fmtTime(x.r.sec)}</span><button class="btn primary" data-i="${i}"><svg><use href="#i-share"/></svg>Gönder</button></div></div>`).join("");
     body.onclick = (e) => {
       const b = e.target.closest("button[data-i]"); if (!b) return;
       const x = items[+b.dataset.i];
@@ -431,19 +498,22 @@ class App {
     if (!h || h.length < 3) return false;
     history.replaceState(null, "", location.pathname + location.search);
     const r = decodeLink(h);
-    if (!r.ok) {
-      store.update("stats", s => { s.linksBroken++; });
-      this.show("home");
-      this.openSheet(`<div class="h2">Link açılamadı</div><p class="muted"></p><button class="btn primary block" data-act="close-sheet">Ana sayfa</button>`);
-      $("sheet-body").querySelector("p").textContent = ERR_TR[r.err] || ERR_TR.format;
-      return true;
-    }
+    if (!r.ok) return this.linkError(r.err);
     if (r.type === "endless") { this.show("home"); this.toast("Sonsuz mod bir sonraki sürümde geliyor"); return true; }
     store.update("stats", s => { s.challengesOpened++; });
     let target = r, race = null;
     if (r.type === "race") { target = r.ref; race = r.result; }
     if (target.type === "endless") { this.show("home"); this.toast("Sonsuz mod bir sonraki sürümde geliyor"); return true; }
-    this.openChallenge(target, race);
+    if (target.type === "daily") { const { dn, pn } = this.today(); if (target.num > Math.max(dn, pn)) return this.linkError("future"); }
+    try { if (!this.openChallenge(target, race)) return this.linkError("format"); }
+    catch { return this.linkError("format"); }
+    return true;
+  }
+  linkError(err) {
+    store.update("stats", s => { s.linksBroken++; });
+    this.show("home");
+    this.openSheet(`<div class="h2">Link açılamadı</div><p class="muted"></p><button class="btn primary block" data-act="close-sheet">Ana sayfa</button>`);
+    $("sheet-body").querySelector("p").textContent = ERR_TR[err] || ERR_TR.format;
     return true;
   }
   openChallenge(t, race) {
@@ -460,6 +530,7 @@ class App {
       const code = levelCode(L, L.meta.title);
       start = () => this.playCustom(L, code, L.meta.title, { timerOnStart: true, resume: false, race });
     }
+    if (!L) return false;
     const who = race && race.name ? race.name : "";
     $("ch-avatar").textContent = (who || "V").slice(0, 1).toLocaleUpperCase("tr");
     $("ch-from").textContent = who ? `${who} sana bir bölüm gönderdi` : race ? "Bir arkadaşın sana bölüm gönderdi" : kind;
@@ -479,10 +550,10 @@ class App {
       res.querySelector("b").textContent = `${race.misses} hata · ${race.undos} geri al · ${race.hints} ipucu · ${fmtTime(race.sec)}`;
     }
     const btn = $("ch-start");
-    btn.disabled = false; btn.textContent = "Başla · 3 canın var";
+    btn.disabled = false; btn.textContent = t.type === "daily" ? "Başla · can yok, hatalar sayılır" : `Başla · ${t.type === "book" && t.num <= 5 ? "öğretici" : heartsFor(L) + " canın var"}`;
     btn.onclick = start;
     this.show("challenge");
-    verifyInWorker(L, 900).then((v) => {
+    const done = verifyInWorker(L, 900).then((v) => {
       const el = $("ch-verify"); if (!el) return;
       if (v.status === "solvable") {
         el.style.color = "var(--ok)"; el.innerHTML = `<svg style="width:16px;height:16px"><use href="#i-ok"/></svg>Çözülebilir olduğu doğrulandı`;
@@ -492,6 +563,8 @@ class App {
         btn.disabled = true; btn.textContent = "Bu bölüm çözülemiyor";
       } else { el.style.color = "var(--warn)"; el.innerHTML = `<svg style="width:16px;height:16px"><use href="#i-unk"/></svg>Doğrulanamadı · yine de oynayabilirsin`; }
     });
+    void done;
+    return true;
   }
 
   // ---------- alt sayfa ----------
@@ -533,6 +606,7 @@ class App {
       ${T("sound", "Ses")}${T("haptics", "Titreşim")}${T("eyes", "Ok gözleri")}${T("colorblind", "Renk körlüğü modu")}${T("reduceMotion", "Hareketi azalt")}
       <label class="small muted" for="set-name">Adın (düello linkinde görünür, en fazla 12 harf)</label>
       <input class="field" id="set-name" maxlength="12" autocomplete="off" placeholder="İsteğe bağlı">
+      <button class="toggle" data-act="report"><span>Rapor kopyala<br><small class="muted">Test için: oynadığın günler ve bölüm sonuçları. Kişisel bilgi yok.</small></span><svg style="width:22px;height:22px;color:var(--text-2)"><use href="#i-copy"/></svg></button>
       <p class="cap muted">Vamoose v${CONFIG.VERSION} · Reklam yok, hesap yok. Kayıtların yalnızca bu telefonda.</p>`);
     $("set-name").value = save.name || "";
     $("set-name").oninput = (e) => store.update("save", v => { v.name = e.target.value.trim().slice(0, 12); });
@@ -544,9 +618,88 @@ class App {
       this.applySettings();
     };
   }
+
+  // ---------- rapor (KomboLock buildReport örneği) ----------
+  buildReport() {
+    const save = store.get("save"), daily = store.get("daily"), st = store.get("stats"), lv = store.get("levels"), set = store.get("settings"), ins = store.get("install");
+    const { dn, pn } = this.today();
+    const opened = st.opened.slice().sort((a, b) => a - b);
+    const first = opened[0];
+    const rel = first != null ? opened.map(d => d - first + 1) : [];
+    const ret = (k) => rel.includes(k) ? "evet" : (dn - first + 1 >= k ? "hayır" : "-");
+    const lines = [];
+    lines.push(`Vamoose rapor · v${CONFIG.VERSION} · ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`);
+    lines.push(`Bugün: gün ${dn} (günlük #${pn}) · ilk açılış: ${st.firstOpen ? new Date(st.firstOpen).toISOString().slice(0, 10) : "-"}`);
+    lines.push(`Açılan günler (${opened.length}): ${opened.slice(-40).join(",") || "-"}`);
+    lines.push(`Geri dönüş: D1 ${ret(2)} · D3 ${ret(4)} · D7 ${ret(8)}`);
+    lines.push(`Kitap: ${Math.min(save.maxLevel, BOOK_N)}/${BOOK_N} · atlanan: ${save.skipped.join(",") || "-"} · ipucu: ${save.hints} · kusursuz: ${save.flawless.length}`);
+    const keys = Object.keys(lv).sort((a, b) => a[0].localeCompare(b[0]) || (+a.slice(1) - +b.slice(1)));
+    if (keys.length) {
+      lines.push("Bölümler (anahtar: kazanma/kayıp · son sn/en iyi sn · harcanan can · ipucu · geri al · atla · hata):");
+      for (const k of keys) { const x = lv[k]; lines.push(`  ${k}: ${x.w}/${x.l} · ${x.t}/${x.s} · ${x.h} · ${x.hi} · ${x.u} · ${x.sk} · ${x.m}`); }
+    }
+    const dres = Object.entries(daily.results).sort((a, b) => +a[0] - +b[0]).slice(-30);
+    lines.push(`Günlük: seri ${this.streakNow()} · en iyi ${daily.best} · biten ${Object.keys(daily.results).length}`);
+    for (const [d, r] of dres) lines.push(`  gün ${d}: ${r.mistakes} hata · ${r.sec} sn · ${r.hints} ipucu${r.practice ? " · deneme" : ""}`);
+    lines.push(`Paylaşım: ${st.shares} · açılan meydan okuma: ${st.challengesOpened} · bozuk link: ${st.linksBroken}`);
+    lines.push(`Bölüm yap: ${st.creatorOpens} açılış · ${st.creatorShares} paylaşım · ${st.randomFills} rastgele · kayıtlı ${store.get("custom").length}`);
+    lines.push(`Kurulum: ana ekrandan açık ${this.isStandalone() ? "evet" : "hayır"} · daha önce ana ekrandan ${st.standaloneSeen ? "evet" : "hayır"} · yüklendi ${ins.installed ? "evet" : "hayır"} · öneri kapatıldı ${ins.dismissed ? "evet" : "hayır"}`);
+    lines.push(`Ayarlar: ses ${set.sound ? "açık" : "kapalı"} · titreşim ${set.haptics ? "açık" : "kapalı"} · renk körü ${set.colorblind ? "açık" : "kapalı"} · hareket azalt ${set.reduceMotion ? "açık" : "kapalı"}`);
+    lines.push(`Cihaz: ${screen.width}×${screen.height} @${devicePixelRatio} · ${innerWidth}×${innerHeight} · ${navigator.language} · ${navigator.userAgent}`);
+    return lines.join("\n");
+  }
+  copyReport() { copyText(this.buildReport(), () => this.toast("Rapor kopyalandı")); }
+
+  // ---------- logo sayfası (hakkında + Yakında) ----------
+  yakindaUnseen() { return store.get("about").lastSeenYakinda !== YAKINDA_REV; }
+  renderLogoHint() {
+    const b = $("logo-btn"); if (!b) return;
+    b.classList.toggle("has-hint", this.yakindaUnseen());
+  }
+  openAbout() {
+    if (this._aboutBusy || !$("about").hidden) return;
+    this._aboutBusy = true;
+    store.update("about", a => { a.lastSeenYakinda = YAKINDA_REV; });
+    const logo = $("logo-btn");
+    const reduce = document.documentElement.classList.contains("reduce-motion");
+    $("about-ver").textContent = `sürüm ${CONFIG.VERSION}`;
+    $("about-list").innerHTML = YAKINDA.map(([t, d]) => `<li><b>${esc(t)}</b><small>${esc(d)}</small></li>`).join("");
+    const show = () => {
+      this._aboutBusy = false;
+      this.renderLogoHint();
+      $("about").hidden = false;
+      this.syncTrap();
+      $("about-close").focus({ preventScroll: true });
+    };
+    if (reduce) { show(); return; }
+    logo.classList.remove("is-pop"); void logo.offsetWidth; logo.classList.add("is-pop");
+    setTimeout(show, 260);
+  }
+  closeAbout() { if ($("about").hidden) return; $("about").hidden = true; this.syncTrap(); }
+
+  // ---------- yeni sürüm ----------
+  watchUpdates() {
+    if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
+    const hadCtl = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtl && !reloading) { reloading = true; location.reload(); } });
+    const offer = (w) => {
+      const t = $("update");
+      t.hidden = false;
+      t.onclick = () => { t.textContent = "Güncelleniyor…"; w.postMessage("skipWaiting"); setTimeout(() => location.reload(), 3000); };
+    };
+    navigator.serviceWorker.register("sw.js").then((reg) => {
+      if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+      reg.addEventListener("updatefound", () => {
+        const w = reg.installing; if (!w) return;
+        w.addEventListener("statechange", () => { if (w.state === "installed" && navigator.serviceWorker.controller) offer(w); });
+      });
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(() => {});
+  }
 }
 
 const app = new App();
 window.vamoose = app;
 app.init();
-if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register("sw.js").catch(() => {});
+app.watchUpdates();
