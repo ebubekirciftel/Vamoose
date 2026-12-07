@@ -4,7 +4,7 @@ const NS = "http://www.w3.org/2000/svg";
 const V = { U: [0, -1], D: [0, 1], L: [-1, 0], R: [1, 0] };
 const KEYSHAPE = ["circle", "tri", "square", "diamond"];
 export const S = 100;
-const PAD = 10;
+const PAD0 = 10;   // kart kenar payı (birim). Oyun ekranı örnekteki gibi daha geniş pay verir (opts.pad).
 const MIR = { fwd: { R: "U", U: "R", L: "D", D: "L" }, back: { R: "D", D: "R", L: "U", U: "L" } };
 
 function el(tag, attrs, parent) {
@@ -26,12 +26,23 @@ function keyGlyph(g, shape, cx, cy, r, fill) {
 export class Board {
   // opts: { cb, eyes, edit, reduce }
   constructor(svg, level, opts = {}) {
+    this.pad = opts.pad ?? PAD0;
     this.svg = svg; this.L = level; this.opts = opts;
     this.groups = new Map();
     this.marks = null;
     this.build();
   }
   get w() { return this.L.w; }
+  // Kafa üçgeni: uç 0.46 hücre önde, taban yarı genişliği 0.38-0.40 hücre. Gecede taban hafif kavisli (örnekteki gibi).
+  headPath(hx, hy, dx, dy) {
+    const px = -dy, py = dx;
+    if (this.night) {
+      const tx = hx + dx * 47, ty = hy + dy * 47, bx = hx - dx * 2, by = hy - dy * 2, a = 38;
+      return `M${tx} ${ty} L${bx + px * a} ${by + py * a} Q${bx} ${by} ${bx - px * a} ${by - py * a}Z`;
+    }
+    const tx = hx + dx * 46, ty = hy + dy * 46, bx = hx - dx * 5, by = hy - dy * 5, a = 40;
+    return `M${tx} ${ty} L${bx + px * a} ${by + py * a} L${bx - px * a} ${by - py * a}Z`;
+  }
   get h() { return this.L.h; }
   palette() {
     const pal = this.opts.cb ? ["--cb0", "--cb1", "--cb2", "--cb3", "--cb4", "--cb5"] : ["--a0", "--a1", "--a2", "--a3", "--a4", "--a5"];
@@ -39,8 +50,11 @@ export class Board {
   }
   build(state) {
     const { svg, L } = this, w = L.w, h = L.h;
+    const PAD = this.pad;
     svg.setAttribute("viewBox", `${-PAD} ${-PAD} ${w * S + 2 * PAD} ${h * S + 2 * PAD}`);
+    if (this.opts.big !== false && w * h > 700) svg.classList.add("big");
     svg.textContent = "";
+    this.night = document.documentElement.dataset.theme === "night";
     this.cols = this.palette();
     this.kcols = [0, 1, 2, 3].map(i => cssVar("--k" + i));
     const defs = el("defs", {}, svg);
@@ -54,14 +68,13 @@ export class Board {
         if (p === "cross") el("path", { d: "M12 4 V20 M4 12 H20", stroke: "#0b1328", "stroke-width": 4, opacity: .35 }, pt);
       });
     }
-    el("rect", { x: -PAD, y: -PAD, width: w * S + 2 * PAD, height: h * S + 2 * PAD, rx: 28, fill: "var(--board)" }, svg);
-    // ızgara: tek path (çok sayıda rect yerine, orta seviye telefonda hızlı)
-    let d = "";
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const X = x * S + 4, Y = y * S + 4, Z = S - 8, r = 16;
-      d += `M${X + r} ${Y}h${Z - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${Z - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${-(Z - 2 * r)}a${r} ${r} 0 0 1 ${-r} ${-r}v${-(Z - 2 * r)}a${r} ${r} 0 0 1 ${r} ${-r}z`;
-    }
-    el("path", { d, fill: "var(--cell)", stroke: this.opts.edit ? "var(--cell-line)" : "", "stroke-width": this.opts.edit ? 2 : "" }, svg);
+    el("rect", { x: -PAD, y: -PAD, width: w * S + 2 * PAD, height: h * S + 2 * PAD, rx: Math.max(28, PAD * 1.4), fill: "var(--board)", stroke: this.night ? "rgba(255,255,255,.06)" : "", "stroke-width": this.night ? 3 : "" }, svg);
+    // ızgara: tek desen dolgusu (hücre başına öğe yok; 40x40'ta da hafif). Normal: yuvarlak kare hücre, gece: silik nokta.
+    const pid = "cellpt" + (++Board._pid);
+    const pt = el("pattern", { id: pid, width: S, height: S, patternUnits: "userSpaceOnUse" }, defs);
+    if (this.night && !this.opts.edit) el("circle", { cx: S / 2, cy: S / 2, r: 8, fill: "var(--cell-dot)" }, pt);
+    else el("rect", { x: 8, y: 8, width: S - 16, height: S - 16, rx: 22, fill: "var(--cell)", stroke: this.opts.edit ? "var(--cell-line)" : "", "stroke-width": this.opts.edit ? 2 : "" }, pt);
+    el("rect", { x: 0, y: 0, width: w * S, height: h * S, fill: `url(#${pid})` }, svg);
     this.floorLayer = el("g", {}, svg);
     this.drawFloor();
     this.rayLayer = el("g", {}, svg);
@@ -73,6 +86,7 @@ export class Board {
       const g = this.drawArrow(a, {}, state);
       this.arrowLayer.appendChild(g); this.groups.set(a.id, g);
     }
+    if (this.onBuilt) this.onBuilt();
   }
   drawFloor() {
     this.floorLayer.textContent = "";
@@ -88,51 +102,62 @@ export class Board {
     }
   }
   // flags: { blocker, failed, hint, stuck, dim }
+  // v0.3 çizim: onaylı örnekler (vamoose_ornek/mock*.png normal, gece*.png gece). Gövde 0.56 hücre, yuvarlak eklem,
+  // üçgen kafa (gece: arkası hafif kavisli), kafada yönü gösteren iki göz (her yılanda, renkten bağımsız yön ipucu).
   drawArrow(a, flags = {}, state) {
-    const w = this.L.w;
+    const w = this.L.w, night = this.night;
     const pts = a.cells.map(c => { const [x, y] = xy(c, w); return [x * S + S / 2, y * S + S / 2]; });
     const [dx, dy] = V[a.dir];
     const g = el("g", { class: "arrow" + (flags.blocker ? " blocker" : "") + (flags.failed ? " failed" : "") + (flags.hint ? " hinted" : ""), "data-id": a.id });
     const head = pts[pts.length - 1];
-    const tip = [head[0] + dx * 40, head[1] + dy * 40];
     const single = pts.length === 1;
-    const line = single ? `${head[0] - dx * 30},${head[1] - dy * 30} ${head[0] + dx * 4},${head[1] + dy * 4}` : pts.map(p => p.join(",")).join(" ") + " " + [head[0] + dx * 10, head[1] + dy * 10].join(",");
+    const bodyEnd = [head[0] - dx * 5, head[1] - dy * 5];
+    const line = single ? `${head[0] - dx * 18},${head[1] - dy * 18} ${head[0]},${head[1]}` : pts.slice(0, -1).map(p => p.join(",")).join(" ") + " " + bodyEnd.join(",");
     const c = this.cols[a.color % 6];
     const hl = flags.blocker || flags.hint;
+    const px = -dy, py = dx;
+    const tipD = this.headPath(head[0], head[1], dx, dy);
+    const hlCol = flags.blocker ? (night ? "#cfccc5" : "#ffffff") : "var(--brand)";
     if (hl) {
-      const col = flags.blocker ? "#ffffff" : "var(--brand)";
-      el("polyline", { points: line, fill: "none", stroke: col, "stroke-width": 98, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: .35, class: "pulse" }, g);
-      el("polyline", { points: line, fill: "none", stroke: col, "stroke-width": 74, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
+      el("polyline", { points: line, fill: "none", stroke: hlCol, "stroke-width": 92, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: .3, class: "pulse" }, g);
+      el("polyline", { points: line, fill: "none", stroke: hlCol, "stroke-width": 72, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
+      el("path", { d: tipD, fill: hlCol, stroke: hlCol, "stroke-width": 24, "stroke-linejoin": "round" }, g);
     }
     if (flags.failed) {
-      // kırmızı çerçeve + koyu ara halka: kırmızı (mercan) okta da görünür
-      el("polyline", { points: line, fill: "none", stroke: "var(--bad)", "stroke-width": 84, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
-      el("polyline", { points: line, fill: "none", stroke: "#0b1328", "stroke-width": 68, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
+      const ring = night ? "#1b1c20" : "#0b1328";
+      el("polyline", { points: line, fill: "none", stroke: "var(--bad)", "stroke-width": 80, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
+      el("polyline", { points: line, fill: "none", stroke: ring, "stroke-width": 66, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
+      el("path", { d: tipD, fill: "none", stroke: "var(--bad)", "stroke-width": 30, "stroke-linejoin": "round" }, g);
     }
-    if (!hl && !flags.failed) el("polyline", { points: line, fill: "none", stroke: "#060b19", "stroke-width": 62, "stroke-linecap": "round", "stroke-linejoin": "round", transform: "translate(0,6)", opacity: .55 }, g);
+    // gece: yumuşak gölge (filtre yok: büyük tahtada hızlı)
+    if (night && !hl && !flags.failed) {
+      el("polyline", { class: "fx", points: line, fill: "none", stroke: "#0e0f12", "stroke-width": 58, "stroke-linecap": "round", "stroke-linejoin": "round", transform: "translate(0,7)", opacity: .45 }, g);
+      el("path", { class: "fx", d: tipD, fill: "#0e0f12", stroke: "#0e0f12", "stroke-width": 8, "stroke-linejoin": "round", transform: "translate(0,7)", opacity: .45 }, g);
+    }
     const op = flags.dim ? .35 : undefined;
     el("polyline", { points: line, fill: "none", stroke: c, "stroke-width": 56, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: op }, g);
     if (this.opts.cb) el("polyline", { points: line, fill: "none", stroke: `url(#pt${a.color % 6})`, "stroke-width": 56, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
-    el("polyline", { points: line, fill: "none", stroke: "#ffffff", "stroke-width": 10, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: .18, transform: "translate(-6,-8)" }, g);
-    const px = -dy, py = dx;
-    const tipD = `M${tip[0]} ${tip[1]} L${head[0] + dx * 8 + px * 36} ${head[1] + dy * 8 + py * 36} L${head[0] + dx * 8 - px * 36} ${head[1] + dy * 8 - py * 36}Z`;
-    if (flags.failed) { el("path", { d: tipD, fill: "none", stroke: "var(--bad)", "stroke-width": 38, "stroke-linejoin": "round" }, g); el("path", { d: tipD, fill: "none", stroke: "#0b1328", "stroke-width": 24, "stroke-linejoin": "round" }, g); }
-    else if (hl) el("path", { d: tipD, fill: "none", stroke: flags.blocker ? "#ffffff" : "var(--brand)", "stroke-width": 28, "stroke-linejoin": "round" }, g);
-    el("path", { d: tipD, fill: c, stroke: c, "stroke-width": 10, "stroke-linejoin": "round", opacity: op }, g);
-    if (this.opts.eyes !== false && !flags.dim && !(single && (a.type === "lock" || a.keyColor != null))) {
-      const ex = head[0] - dx * 8, ey = head[1] - dy * 8;
-      const big = flags.failed ? 0.75 : 1;
-      [1, -1].forEach(s => {
-        const cx = ex + px * 13 * s, cy = ey + py * 13 * s;
-        el("ellipse", { cx, cy, rx: 10, ry: 10 * big, fill: "#fff" }, g);
-        el("circle", { cx: cx + dx * 3, cy: cy + dy * 3 * big, r: 5, fill: "#0b1328" }, g);
+    el("path", { d: tipD, fill: c, stroke: c, "stroke-width": night ? 8 : 4, "stroke-linejoin": "round", opacity: op }, g);
+    if (night && !single) el("polyline", { class: "fx", points: line, fill: "none", stroke: "#ffffff", "stroke-width": 17, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: .10, transform: "translate(-7,-7)" }, g);
+    if (!flags.dim && !(single && (a.type === "lock" || a.keyColor != null))) {
+      // gözler: tek beyaz yol + tek göz bebeği yolu (az öğe)
+      const big = flags.failed ? 0.8 : 1;
+      const back = night ? 10 : 12, side = night ? 14 : 13, er = night ? 10.5 : 10;
+      const ex = head[0] - dx * back, ey = head[1] - dy * back;
+      let dw = "", dp = "";
+      [1, -1].forEach(sg => {
+        const cx = ex + px * side * sg, cy = ey + py * side * sg, r = er * big;
+        dw += `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+        const qx = cx + dx * er * .35, qy = cy + dy * er * .35, q = er * .55;
+        dp += `M${qx - q} ${qy}a${q} ${q} 0 1 0 ${2 * q} 0a${q} ${q} 0 1 0 ${-2 * q} 0`;
       });
-      if (flags.failed) [1, -1].forEach(s => {
-        // kaşlar: okun yönüne göre, iç uçlar aşağı (çatık)
-        const cx = ex + px * 13 * s, cy = ey + py * 13 * s;
-        const bx = cx - dx * 12, by = cy - dy * 12;                 // gözün arkası
-        const ox = bx + px * 10 * s, oy = by + py * 10 * s, ix = bx - px * 9 * s + dx * 5, iy = by - py * 9 * s + dy * 5;
-        el("path", { d: `M${ox} ${oy} L${ix} ${iy}`, stroke: "#0b1328", "stroke-width": 5, "stroke-linecap": "round" }, g);
+      el("path", { d: dw, fill: night ? "#d9d6cf" : "#ffffff" }, g);
+      el("path", { d: dp, fill: night ? "#1c1d21" : "#14141e" }, g);
+      if (flags.failed) [1, -1].forEach(sg => {
+        const cx = ex + px * side * sg, cy = ey + py * side * sg;
+        const bx = cx - dx * 12, by = cy - dy * 12;
+        const ox = bx + px * 10 * sg, oy = by + py * 10 * sg, ix = bx - px * 9 * sg + dx * 5, iy = by - py * 9 * sg + dy * 5;
+        el("path", { d: `M${ox} ${oy} L${ix} ${iy}`, stroke: night ? "#1c1d21" : "#0b1328", "stroke-width": 5, "stroke-linecap": "round" }, g);
       });
     }
     // rozet gövdenin ortasında (kafada değil); tek hücreli okta hücre merkezinin biraz gerisinde
@@ -251,16 +276,19 @@ export class Board {
     const c = this.cols[a.color % 6];
     const g = el("g", { class: "arrow exiting" }, this.topLayer);
     const mk = (attrs) => el("polyline", { fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round", ...attrs }, g);
-    const shadow = mk({ stroke: "#060b19", "stroke-width": 62, opacity: .55, transform: "translate(0,6)" });
+    const night = this.night;
+    const shadow = night ? mk({ class: "fx", stroke: "#0e0f12", "stroke-width": 58, opacity: .45, transform: "translate(0,7)" }) : null;
     const body = mk({ stroke: c, "stroke-width": 56 });
     const pat = this.opts.cb ? mk({ stroke: `url(#pt${a.color % 6})`, "stroke-width": 56 }) : null;
-    const shine = mk({ stroke: "#fff", "stroke-width": 10, opacity: .18, transform: "translate(-6,-8)" });
-    const tipEl = el("path", { fill: c, stroke: c, "stroke-width": 10, "stroke-linejoin": "round" }, g);
-    const eyes = this.opts.eyes !== false ? el("g", {}, g) : null;
-    if (eyes) [1, -1].forEach(sg => { el("ellipse", { cx: -8, cy: 13 * sg, rx: 10, ry: 10, fill: "#fff" }, eyes); el("circle", { cx: -5, cy: 13 * sg, r: 5, fill: "#0b1328" }, eyes); });
+    const shine = night ? mk({ class: "fx", stroke: "#fff", "stroke-width": 17, opacity: .10, transform: "translate(-7,-7)" }) : null;
+    const tipEl = el("path", { fill: c, stroke: c, "stroke-width": night ? 8 : 4, "stroke-linejoin": "round" }, g);
+    const eyes = el("g", {}, g);
+    [1, -1].forEach(sg => { el("circle", { cx: night ? -10 : -12, cy: (night ? 14 : 13) * sg, r: night ? 10.5 : 10, fill: night ? "#d9d6cf" : "#fff" }, eyes); el("circle", { cx: (night ? -10 : -12) + 3.6, cy: (night ? 14 : 13) * sg, r: 5.6, fill: night ? "#1c1d21" : "#14141e" }, eyes); });
     const cells = rayCells.length + a.cells.length + 1;
     const dur = Math.min(650, 380 + 11 * cells) * (Board.timeScale || 1);   // v0.2.2: ~1.5x yavaş (400-650 ms)
     const t0 = performance.now();
+    // v0.3.1: büyük tahtada (gece) çıkış animasyonu sırasında gölge/parlama yolları geçici kapalı (4× yavaş CPU'da kare düşüşü); bitince geri gelir
+    const svgB = this.svg, bigB = svgB.classList.contains("big"); if (bigB) { svgB._anim = (svgB._anim || 0) + 1; svgB.classList.add("animating"); }
     const frame = (now) => {
       const k = Math.min(1, (now - t0) / dur);
       const e = k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k);   // yumuşak gir-çık (sürekli hız)
@@ -268,16 +296,17 @@ export class Board {
       const head = at(hd), tail = Math.max(0, hd - bodyLen);
       const list = [at(tail)];
       for (let i = 1; i < pts.length - 1; i++) if (cum[i] > tail && cum[i] < hd) list.push({ x: pts[i][0], y: pts[i][1] });
-      const hp = at(hd); list.push({ x: hp.x + hp.ux * 10, y: hp.y + hp.uy * 10 });
+      const hp = at(hd); list.push({ x: hp.x - hp.ux * 5, y: hp.y - hp.uy * 5 });
       const str = list.map(p => p.x.toFixed(1) + "," + p.y.toFixed(1)).join(" ");
       for (const n of [shadow, body, shine, pat]) if (n) n.setAttribute("points", str);
       const ah = at(hd - 18), bh = at(hd + 18); let ux = ah.ux + bh.ux, uy = ah.uy + bh.uy; const um = Math.hypot(ux, uy) || 1; ux /= um; uy /= um;   // köşede kafa yumuşak döner
       const px = -uy, py = ux, tx = head.x + ux * 40, ty = head.y + uy * 40;
-      tipEl.setAttribute("d", `M${tx} ${ty} L${head.x + ux * 8 + px * 36} ${head.y + uy * 8 + py * 36} L${head.x + ux * 8 - px * 36} ${head.y + uy * 8 - py * 36}Z`);
+      void tx; void ty; void px; void py;
+      tipEl.setAttribute("d", this.headPath(head.x, head.y, ux, uy));
       if (eyes) eyes.setAttribute("transform", `translate(${head.x},${head.y}) matrix(${ux},${uy},${-uy},${ux},0,0)`);
       const edge = cum[pts.length - 2], over = hd - edge;   // kafa tahtadan ne kadar çıktı
       g.setAttribute("opacity", over > bodyLen + S * 0.5 ? Math.max(0, 1 - (over - bodyLen - S * 0.5) / (S * 1.5)).toFixed(2) : "1");
-      if (k < 1 && g.isConnected) requestAnimationFrame(frame); else g.remove();
+      if (k < 1 && g.isConnected) requestAnimationFrame(frame); else { g.remove(); if (bigB && --svgB._anim <= 0) { svgB._anim = 0; setTimeout(() => { if (!svgB._anim) svgB.classList.remove("animating"); }, 60); } }
     };
     requestAnimationFrame(frame);
     return true;
@@ -321,7 +350,7 @@ export class Board {
   // Tahtayı kutuya sığdır
   fit(box) {
     const bw = box.clientWidth, bh = box.clientHeight;
-    const vw = this.L.w * S + 2 * PAD, vh = this.L.h * S + 2 * PAD;
+    const PAD = this.pad, vw = this.L.w * S + 2 * PAD, vh = this.L.h * S + 2 * PAD;
     const k = Math.min(bw / vw, bh / vh);
     this.svg.style.width = Math.floor(vw * k) + "px";
     this.svg.style.height = Math.floor(vh * k) + "px";
@@ -330,3 +359,4 @@ export class Board {
 }
 
 Board.timeScale = 1;
+Board._pid = 0;

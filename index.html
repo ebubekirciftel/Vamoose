@@ -11,6 +11,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="NotoSans-VF.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<script>/* v0.3.0: tema ilk boyamadan önce (gece modunda beyaz/lacivert parlama olmasın) */try{var t=(JSON.parse(localStorage.getItem("vamoose.v1.settings"))||{}).theme;if(t==="night"||(t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches)){document.documentElement.dataset.theme="night";document.querySelector('meta[name=theme-color]').content="#17181c"}}catch(e){}</script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -65,7 +66,8 @@
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linejoin="round" stroke-linecap="round"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
   <!-- ana sayfa ok desenleri -->
-  <symbol id="motif" viewBox="0 0 60 24"><path d="M4 12h36" stroke="currentColor" stroke-width="9" stroke-linecap="round"/><path d="M38 3l18 9-18 9z" fill="currentColor" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/></symbol>
+  <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" fill="currentColor"/></symbol>
+    <symbol id="motif" viewBox="0 0 60 24"><path d="M4 12h36" stroke="currentColor" stroke-width="9" stroke-linecap="round"/><path d="M38 3l18 9-18 9z" fill="currentColor" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/></symbol>
 </svg>
 
 <!-- açılış hatası: veri yüklenemezse -->
@@ -101,11 +103,12 @@
       <div class="bookc" role="button" tabindex="0" data-act="book" aria-label="Kitap">
         <div class="ring" aria-hidden="true">
           <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" class="ring-bg"/><circle cx="32" cy="32" r="26" class="ring-fg" id="home-book-ring"/></svg>
-          <div class="ring-n"><b id="home-book-count">0</b><small id="home-book-of">/ 60</small></div>
+          <div class="ring-n"><b id="home-book-count">0</b><small id="home-book-of">/ 100</small></div>
         </div>
         <div class="bookc-txt"><span class="eyebrow">Kitap</span><b id="home-book-title"></b><span class="small" id="home-book-note"></span></div>
         <button class="btn teal" data-act="continue" id="home-continue">Devam</button>
       </div>
+      <button class="tile expert wide" id="home-expert" data-act="expert"><span class="ic"><svg><use href="#i-crown"/></svg></span><b>Yılan Ustası</b><span class="small" id="home-expert-note">İlk Kıvrım’ı bitirince açılır</span></button>
       <div class="home-grid">
         <button class="tile t-create" data-act="creator"><span class="ic"><svg><use href="#i-build"/></svg></span><b>Bölüm yap</b><span class="small">Kendi tahtanı kur</span></button>
         <button class="tile t-duel" data-act="duel"><span class="ic"><svg><use href="#i-duel"/></svg></span><b>Meydan oku</b><span class="small">Arkadaşınla yarış</span></button>
@@ -135,13 +138,15 @@
 <section class="screen" id="s-game">
   <div class="top">
     <button class="icon-btn" aria-label="Geri" data-act="leave-game"><svg><use href="#i-back"/></svg></button>
-    <h1 id="g-title"></h1>
+    <div class="g-head"><h1 id="g-title"></h1><div class="g-sub" id="g-sub" hidden></div></div>
     <div class="hearts" id="g-hearts"></div>
   </div>
   <div class="levelmeta"><span id="g-left"></span><span id="g-time">0:00</span><div class="toast" id="g-toast" role="status" hidden></div></div>
+  <div class="g-prog" aria-hidden="true"><i id="g-prog-i"></i></div>
   <div class="coach" id="g-coach" hidden></div>
   <div class="board-wrap" id="g-wrap">
     <div class="zoom" id="g-zoom"><svg class="board" id="g-board" role="img" aria-label="Oyun tahtası"></svg></div>
+    <canvas class="minimap" id="g-minimap" hidden aria-label="Mini harita: dokun, o bölgeye git"></canvas>
   </div>
   <div class="game-bar">
     <button class="gbtn" id="g-undo"><svg><use href="#i-undo"/></svg>Geri al<span class="cost" id="g-undo-cost">1 can</span></button>
@@ -169,6 +174,7 @@
       <div class="eyebrow" id="c-eyebrow"></div>
       <div class="h1 win-title" id="c-title">Tahta temiz!</div>
       <div class="stars" id="c-stars"></div>
+      <div class="cap muted" id="c-starhint"></div>
       <div id="c-record-wrap"><span class="record">★ Yeni kişisel rekor</span></div>
       <div class="stats">
         <div class="stat"><b id="c-hearts"></b><span id="c-hearts-l">can harcandı</span></div>

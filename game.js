@@ -1,4 +1,4 @@
-// Oyun ekranı denetleyicisi: dokunma, animasyon, can/ipucu/geri al, süre, yakınlaştırma.
+// Oyun ekranı denetleyicisi: dokunma, animasyon, can/ipucu/geri al, süre, yakınlaştırma, mini harita (v0.3.0).
 import { prepare, newState, tap, undo, canUndo, restart, checkExit, freeArrows, heartsFor } from "./rules.js";
 import { Board } from "./board.js";
 import { fx } from "./fx.js";
@@ -6,6 +6,15 @@ import { store } from "./store.js";
 import { fmtTime } from "./share.js";
 
 const $ = (id) => document.getElementById(id);
+// v0.3.0 yıldız: süre + hata. par = çözücünün insan süresi tahmini (sn). Öğretici hep 3.
+// 3★ hatasız ve süre <= 2×par · 2★ en fazla 1 hata ve süre <= 4×par (ya da hatasız) · 1★ bitirdin. İpucu kullanınca en fazla 2★.
+export function starsFor({ misses, sec, par, hints, tutorial }) {
+  if (tutorial) return 3;
+  const p = par > 0 ? par : 60;
+  let st = misses === 0 && sec <= p * 2 ? 3 : (misses <= 1 && sec <= p * 4) || misses === 0 ? 2 : 1;
+  if (hints) st = Math.min(st, 2);
+  return st;
+}
 const heartSvg = (full, lost) => `<svg class="${lost ? "lost" : ""}"><use href="#i-heart${full ? "" : "-broken"}"/></svg>`;
 
 export class Game {
@@ -19,11 +28,16 @@ export class Game {
     window.addEventListener("pointermove", (e) => this.onMove(e), { passive: true });
     window.addEventListener("pointerup", (e) => this.onUp(e));
     window.addEventListener("pointercancel", (e) => { this.pointers.delete(e.pointerId); if (!this.pointers.size) this.gesture = null; });
+    const mm = $("g-minimap");
+    mm.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); this._mmDrag = true; this.minimapJump(e); });
+    mm.addEventListener("pointermove", (e) => { if (this._mmDrag) this.minimapJump(e); });
+    window.addEventListener("pointerup", () => { this._mmDrag = false; });
     $("g-undo").onclick = () => this.doUndo();
     $("g-hint").onclick = () => this.doHint();
     $("g-restart").onclick = () => this.doRestart(false);
     $("nh-retry").onclick = () => { this.doRestart(true); $("g-nohearts").hidden = true; };
     window.addEventListener("resize", () => this.active && this.fit());
+    this.wrap.addEventListener("wheel", (e) => this.wheelZoom(e), { passive: false });
     document.addEventListener("visibilitychange", () => {
       if (!this.active) return;
       if (document.hidden) { this.pauseClock(); this.saveRun(); } else this.resumeClock();
@@ -45,10 +59,15 @@ export class Game {
     this.hintId = null;
     this.reduce = document.documentElement.classList.contains("reduce-motion");
     const st = store.get("settings");
-    this.board = new Board(this.svg, spec.level, { cb: st.colorblind, eyes: st.eyes });
+    this.board = new Board(this.svg, spec.level, { cb: st.colorblind, eyes: true, pad: 30 });
+    this.board.onBuilt = () => { if (this.z && this.z.s > 1) this.applyZoom(); };   // yeniden çizim (geri al, tema) görünümü bozmasın
     this.zoomable = Math.max(spec.level.w, spec.level.h) >= 9;
-    this.z = { s: 1, tx: 0, ty: 0 }; this.applyZoom();
+    this.minimap = $("g-minimap");
+    this.minimap.hidden = !(Math.max(spec.level.w, spec.level.h) >= 23);
+    this.z = { s: 1, tx: 0, ty: 0 }; this._vb = false; this.fitW = 0; this.fitH = 0;
     $("g-title").textContent = spec.title;
+    $("g-sub").textContent = spec.sub || "";
+    $("g-sub").hidden = !spec.sub;
     $("g-nohearts").hidden = true;
     $("g-toast").hidden = true;
     const coach = $("g-coach");
@@ -69,8 +88,45 @@ export class Game {
     if (spec.autoHint) setTimeout(() => { const f = freeArrows(this.P, this.S); if (f.length && !this.S.over) { this.hintId = f[0]; this.board.setHint(f[0], this.S); } }, 400);
   }
   stop() { this.saveRun(); this.active = false; this.pauseClock(); }
-  fit() { if (this.board) this.cell = this.board.fit(this.wrap); }
-
+  fit() { if (this.board) { this.cell = this.board.fit(this.wrap); this.fitW = parseFloat(this.svg.style.width); this.fitH = parseFloat(this.svg.style.height);
+    const pd = this.board.pad; this._br = Math.max(28, pd * 1.4) * this.fitW / (this.P.w * 100 + 2 * pd) + "px"; this._vb = true; this.applyZoom(); } }
+  // en büyük yakınlaştırma: bir hücre ~46 px olana kadar (40×40'ta ~5×), küçük tahtada 3×
+  maxZoom() { const c = this.cell || 20; return Math.max(3, Math.min(8, 46 / c)); }
+  // mini harita: tüm tahta + görünen alan çerçevesi. Dokun/sürükle: o bölgeye git.
+  drawMinimap() {
+    const m = this.minimap; if (!m || m.hidden || !this.P) return;
+    const { w, h } = this.P, S = this.S;
+    const maxS = 92, k = Math.max(1.5, Math.min(maxS / w, maxS / h));
+    const cw = Math.round(w * k), ch = Math.round(h * k), dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (m.width !== cw * dpr) { m.width = cw * dpr; m.height = ch * dpr; m.style.width = cw + "px"; m.style.height = ch + "px"; }
+    const g = m.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, cw, ch);
+    const cols = this.board.cols;
+    g.lineCap = "round"; g.lineJoin = "round"; g.lineWidth = Math.max(1, k * .55);
+    for (const a of this.P.arrows) {
+      if (!S.alive[a.id]) continue;
+      g.strokeStyle = cols[a.color % 6]; g.beginPath();
+      a.cells.forEach((c, i) => { const x = (c % w + .5) * k, y = ((c / w | 0) + .5) * k; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+      if (a.cells.length === 1) g.lineTo((a.cells[0] % w + .5) * k + .1, ((a.cells[0] / w | 0) + .5) * k);
+      g.stroke();
+    }
+    // görünen alan
+    const { W, H, bw, bh, bx, by } = this.boardBox(), s = this.z.s;
+    if (s > 1.001) {
+      const x0 = (-this.z.tx / s - bx) / bw, y0 = (-this.z.ty / s - by) / bh, fw = W / s / bw, fh = H / s / bh;
+      const X0 = Math.max(0, x0), Y0 = Math.max(0, y0), X1 = Math.min(1, x0 + fw), Y1 = Math.min(1, y0 + fh);
+      g.strokeStyle = document.documentElement.dataset.theme === "night" ? "#d6d3cc" : "#ffffff"; g.lineWidth = 1.5;
+      g.strokeRect(X0 * cw + .75, Y0 * ch + .75, (X1 - X0) * cw - 1.5, (Y1 - Y0) * ch - 1.5);
+    }
+  }
+  minimapJump(e) {
+    const m = this.minimap, r = m.getBoundingClientRect();
+    const fx = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), fy = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    if (this.z.s <= 1.001) this.z.s = Math.min(this.maxZoom(), 3.5);
+    const { W, H, bw, bh, bx, by } = this.boardBox(), s = this.z.s;
+    this.z.tx = W / 2 - (bx + fx * bw) * s;
+    this.z.ty = H / 2 - (by + fy * bh) * s;
+    this.applyZoom();
+  }
   // ---------- süre ----------
   startClock() { if (!this.clockOn) { this.clockOn = true; this.t0 = performance.now(); } }
   pauseClock() { if (this.clockOn) { this.ms += performance.now() - this.t0; this.clockOn = false; this.paused = true; } }
@@ -88,8 +144,11 @@ export class Game {
       $("g-hearts").setAttribute("aria-label", S.tutorial ? "Öğretici: can gitmez" : `${S.hearts} / ${this.maxHearts} can`);
     }
     $("g-hearts").classList.toggle("many", this.maxHearts > 3);
-    $("g-left").textContent = `${S.aliveCount} ok kaldı`;
-    const hints = store.get("save").hints;
+    $("g-left").textContent = `${S.aliveCount} yılan kaldı`;
+    const n = this.P.arrows.length; $("g-prog-i").style.width = `${Math.round(100 * (n - S.aliveCount) / n)}%`;
+    if (this.minimap && !this.minimap.hidden) requestAnimationFrame(() => this.drawMinimap());
+    const cap = this.spec.hintCap;
+    const hints = cap != null ? Math.min(store.get("save").hints, Math.max(0, cap - S.hintsUsed)) : store.get("save").hints;
     const hn = $("g-hint-n"); hn.textContent = hints; hn.classList.toggle("zero", hints <= 0);
     const u = $("g-undo");
     u.hidden = !!S.noLose;                                   // günlükte geri al yok (kurallar tek yönlü: işe yaramaz)
@@ -127,15 +186,15 @@ export class Game {
     if (g.type === "pinch" && this.pointers.size >= 2) {
       const [a, b] = [...this.pointers.values()];
       const r = this.wrap.getBoundingClientRect();
-      const s = Math.max(1, Math.min(3, g.s0 * Math.hypot(a.x - b.x, a.y - b.y) / g.d0));
+      const s = Math.max(1, Math.min(this.maxZoom(), g.s0 * Math.hypot(a.x - b.x, a.y - b.y) / g.d0));
       const cx = (a.x + b.x) / 2 - r.left, cy = (a.y + b.y) / 2 - r.top;
       this.z.s = s;
       this.z.tx = cx - (g.cx - g.tx0) * (s / g.s0);
       this.z.ty = cy - (g.cy - g.ty0) * (s / g.s0);
-      this.applyZoom();
+      this.gestureOn(); this.applyZoom();
     } else if ((g.type === "maybe-tap" || g.type === "pan") && this.z.s > 1) {
       const dx = e.clientX - g.x, dy = e.clientY - g.y;
-      if (g.type === "pan" || Math.hypot(dx, dy) > 10) { g.type = "pan"; this.z.tx = g.tx0 + dx; this.z.ty = g.ty0 + dy; this.applyZoom(); }
+      if (g.type === "pan" || Math.hypot(dx, dy) > 10) { g.type = "pan"; this.z.tx = g.tx0 + dx; this.z.ty = g.ty0 + dy; this.gestureOn(); this.applyZoom(); }
     } else if (g.type === "maybe-tap" && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 14) g.type = "moved";
   }
   onUp(e) {
@@ -143,16 +202,52 @@ export class Game {
     this.pointers.delete(e.pointerId);
     const g = this.gesture;
     if (this.pointers.size === 0) {
-      this.gesture = null;
+      this.gesture = null; if (this.wrap.classList.contains("gesturing")) this.gestureOff();
       if (g && g.type === "maybe-tap" && performance.now() - g.t < 600) this.handleTap(g.x, g.y);
     } else if (g && g.type === "pinch") this.gesture = { type: "after-pinch" };
   }
+  // v0.3.1: kaydırma/yakınlaştırma sırasında pahalı süsler (gece gölge + parlama yolları, tahta gölgesi) kapatılır; el çekilince ~150 ms sonra geri gelir
+  gestureOn() { this.wrap.classList.add("gesturing"); clearTimeout(this._gt); this._gt = null; }
+  gestureOff() { clearTimeout(this._gt); this._gt = setTimeout(() => { this.wrap.classList.remove("gesturing"); this._gt = null; }, 150); }
+  // tahtanın yakınlaştırma katmanı içindeki ölçeksiz yeri (katman wrap'i doldurur, tahta ortalanır)
+  boardBox() {
+    const W = this.wrap.clientWidth, H = this.wrap.clientHeight;
+    const bw = this.fitW || W, bh = this.fitH || H;
+    return { W, H, bw, bh, bx: (W - bw) / 2, by: (H - bh) / 2 };
+  }
   applyZoom() {
-    const W = this.wrap.clientWidth, H = this.wrap.clientHeight, s = this.z.s;
-    this.z.tx = Math.min(0, Math.max(W - W * s, this.z.tx));
-    this.z.ty = Math.min(0, Math.max(H - H * s, this.z.ty));
+    const { W, H, bw, bh, bx, by } = this.boardBox(), s = this.z.s;
+    // kaydırma sınırı: tahtanın kenarı ekranın kenarına kadar gelir, boş zemine kaçmaz
+    // mini harita açıksa sağ/alt kenara ~harita kadar pay: köşedeki yılan haritanın altından çıkarılabilsin
+    const ex = this.minimap && !this.minimap.hidden ? 108 : 0;
+    const clamp = (t, V, b0, bl) => s * bl >= V ? Math.min(-s * b0, Math.max(V - s * (b0 + bl) - ex, t)) : (V - s * bl) / 2 - s * b0;
+    this.z.tx = clamp(this.z.tx, W, bx, bw);
+    this.z.ty = clamp(this.z.ty, H, by, bh);
     if (s <= 1.001) { this.z.s = 1; this.z.tx = 0; this.z.ty = 0; }
-    this.zoomEl.style.transform = this.z.s === 1 ? "" : `translate(${this.z.tx}px,${this.z.ty}px) scale(${this.z.s})`;
+    // v0.3.0: yakınlaştırma CSS ölçeği yerine SVG viewBox ile. Büyük tahtada (40×40, ~5000 öğe) CSS ölçeği her karede
+    // dev bir katmanı yeniden çiziyordu (ölçüm: kare 50-200 ms); viewBox ile yalnızca ekrandaki bölge çizilir (16.7 ms).
+    const svg = this.svg, P = this.P;
+    if (!P) return;
+    const pd = this.board.pad, VW = P.w * 100 + 2 * pd, VH = P.h * 100 + 2 * pd;
+    if (this.z.s === 1) {
+      if (this._vb) { svg.style.width = bw + "px"; svg.style.height = bh + "px"; svg.setAttribute("viewBox", `${-pd} ${-pd} ${VW} ${VH}`); this._vb = false; svg.style.borderRadius = this._br || ""; }
+    } else {
+      const k = VW / bw, s2 = this.z.s;
+      svg.style.width = W + "px"; svg.style.height = H + "px"; this._vb = true;
+      svg.setAttribute("viewBox", `${((-this.z.tx) / s2 - bx) * k - pd} ${((-this.z.ty) / s2 - by) * k - pd} ${W / s2 * k} ${H / s2 * k}`);
+      svg.style.borderRadius = "0";
+    }
+    this.zoomEl.style.transform = "";
+    if (this.minimap && !this.minimap.hidden) { cancelAnimationFrame(this._mmRaf); this._mmRaf = requestAnimationFrame(() => this.drawMinimap()); }
+  }
+  // fare tekerleği / trackpad (masaüstü testi ve tablet klavyesi için)
+  wheelZoom(e) {
+    if (!this.zoomable || !this.active) return;
+    e.preventDefault();
+    const r = this.wrap.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top;
+    const s0 = this.z.s, s = Math.max(1, Math.min(this.maxZoom(), s0 * Math.exp(-e.deltaY * 0.0015)));
+    this.z.tx = cx - (cx - this.z.tx) * (s / s0); this.z.ty = cy - (cy - this.z.ty) * (s / s0); this.z.s = s;
+    this.applyZoom();
   }
 
   // Parmak altındaki ok: gövde + her yandan 8 px. Birden fazla aday varsa çıkabilen kazanır.
@@ -182,6 +277,8 @@ export class Game {
 
   handleTap(clientX, clientY) {
     if (!this.active || this.S.over || !$("g-nohearts").hidden) return;
+    // büyük tahtada hücre parmaktan çok küçükse yanlış oka dokunup can yakmasın: önce yakınlaştır
+    if (this.spec.tapGuard && (this.cell || 99) * this.z.s < 13) { this.toast("Önce iki parmakla yakınlaştır", "info", 1600); return; }
     const id = this.pickArrow(clientX, clientY);
     if (id == null) return;
     this.startClock();
@@ -246,6 +343,7 @@ export class Game {
     if (S.over) return;
     if (this.hintId != null && S.alive[this.hintId]) { this.board.setHint(this.hintId, S); return; }
     const save = store.get("save");
+    if (this.spec.hintCap != null && S.hintsUsed >= this.spec.hintCap) { this.toast(this.spec.hintCap ? "Bu bölümde ipucu hakkın bitti" : "Bu bölümde ipucu yok", "info", 2000); return; }
     if (save.hints <= 0) { this.toast("İpucun kalmadı · kusursuz 5 bölümde ve her günlükte +1", "info", 2400); return; }
     const free = freeArrows(this.P, S);
     if (!free.length) return;
@@ -283,10 +381,8 @@ export class Game {
     const misses = this.log.filter(k => k === "R").length;
     const M = this.maxHearts;
     const spent = S.tutorial || S.noLose ? 0 : M - S.hearts;
-    // yıldız: 0 can kaybı 3, 1 kayıp 2, fazlası 1 (can sayısından bağımsız); günlükte hata sayısına göre
-    let stars = S.tutorial ? 3 : S.noLose ? (misses === 0 ? 3 : misses <= 2 ? 2 : 1) : spent === 0 ? 3 : spent === 1 ? 2 : 1;
-    if (S.hintsUsed) stars = Math.min(stars, 2);
-    const result = { heartsSpent: spent, hearts: S.hearts, maxHearts: M, mistakes: misses, moves: S.taps, sec, hints: S.hintsUsed, undos: S.undos, misses, stars, log: this.log.slice(),
+    const stars = starsFor({ misses, sec, par: this.spec.par, hints: S.hintsUsed, tutorial: S.tutorial });
+    const result = { par: this.spec.par || 0, heartsSpent: spent, hearts: S.hearts, maxHearts: M, mistakes: misses, moves: S.taps, sec, hints: S.hintsUsed, undos: S.undos, misses, stars, log: this.log.slice(),
       flawless: misses === 0 && !S.undos && !S.hintsUsed };
     fx.win();
     if (!this.reduce) this.board.celebrate && this.board.celebrate();

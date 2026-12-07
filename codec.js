@@ -228,19 +228,19 @@ export const ERR_TR = {
   newer: "Bu link daha yeni bir sürümle yapılmış, uygulamayı güncelle.",
   version: "Bu link eski bir sürümden, açılamıyor.",
   unsupported: "Bu bölüm henüz bu sürümde olmayan bir ok türü kullanıyor.",
-  bookRange: "Bu bölüm kitapta yok. Kitapta şimdilik 60 bölüm var.", dailyRange: "Bu günlük bulmaca yok.", future: "Bu günlük bulmacanın günü henüz gelmedi.",
+  bookRange: "Bu bölüm kitapta yok. İlk Kıvrım’da 100 bölüm var.", expertRange: "Bu Yılan Ustası bölümü yok. Yılan Ustası’nda 100 bölüm var.", dailyRange: "Bu günlük bulmaca yok.", future: "Bu günlük bulmacanın günü henüz gelmedi.",
   bounds: "Bu bölüm bozuk.", overlap: "Bu bölüm bozuk.", dir: "Bu bölüm bozuk.",
   floor: "Bu bölüm bozuk.", key: "Bu bölüm bozuk.", lock: "Bu bölüm bozuk.",
   name: "Bu bölüm bozuk.", trailing: "Bu bölüm bozuk.",
 };
 
-// Kitapta şu an 60 bölüm var; günlük linkleri en fazla 10 yıl ileri (uygulama gelecekteki günü ayrıca reddeder).
-export const BOOK_MAX = 60, DAILY_MAX = 3650;
+// İlk Kıvrım'da 100 bölüm var (v0.3.0), Yılan Ustası'nda 100 (#X=); günlük linkleri en fazla 10 yıl ileri (uygulama gelecekteki günü ayrıca reddeder).
+export const BOOK_MAX = 100, EXPERT_MAX = 100, DAILY_MAX = 3650;
 export function decodeLink(hash) {
   try {
     if (typeof hash !== "string") return { ok: false, err: "format" };
     if (hash.length > MAX_HASH + 80) return { ok: false, err: "length" };
-    let m = /^#R=([LDBE])=([A-Za-z0-9_-]{1,2400})\.([A-Za-z0-9_-]{1,64})$/.exec(hash);
+    let m = /^#R=([LDBEX])=([A-Za-z0-9_-]{1,2400})\.([A-Za-z0-9_-]{1,64})$/.exec(hash);
     if (m) {
       const ref = decodeLink("#" + m[1] + "=" + m[2]);
       if (!ref.ok) return ref;
@@ -248,14 +248,14 @@ export function decodeLink(hash) {
       if (!result) return { ok: false, err: "base64" };
       return { ok: true, type: "race", ref, result };
     }
-    m = /^#([LDBE])=([A-Za-z0-9_-]{1,2400})$/.exec(hash);
+    m = /^#([LDBEX])=([A-Za-z0-9_-]{1,2400})$/.exec(hash);
     if (!m) return { ok: false, err: "format" };
     const [, t, v] = m;
-    if (t === "D" || t === "B") {
+    if (t === "D" || t === "B" || t === "X") {
       if (!/^\d{1,5}$/.test(v)) return { ok: false, err: "format" };
       const num = +v;
-      if (num < 1 || (t === "B" && num > BOOK_MAX) || (t === "D" && num > DAILY_MAX)) return { ok: false, err: t === "B" ? "bookRange" : "dailyRange" };
-      return { ok: true, type: t === "D" ? "daily" : "book", num };
+      if (num < 1 || (t === "B" && num > BOOK_MAX) || (t === "X" && num > EXPERT_MAX) || (t === "D" && num > DAILY_MAX)) return { ok: false, err: t === "B" ? "bookRange" : t === "X" ? "expertRange" : "dailyRange" };
+      return { ok: true, type: t === "D" ? "daily" : t === "X" ? "expert" : "book", num };
     }
     if (t === "E") {
       if (!/^[0-9a-z]{1,7}$/.test(v)) return { ok: false, err: "format" };

@@ -1,12 +1,12 @@
 // Vamoose servis çalışanı: tüm dosyaları önbelleğe alır, çevrimdışı oynanır.
-// v0.2.2: VERSION derlemede sürüm + içerik karmasıyla yazılır; dosyalar HTTP önbelleğini atlayarak indirilir
+// v0.3.0: pack.js + expert.json eklendi. VERSION derlemede sürüm + içerik karmasıyla yazılır; dosyalar HTTP önbelleğini atlayarak indirilir
 // (cache:"reload"), böylece GitHub Pages'in max-age=600'ü eski dosyayı yeni önbelleğe sokamaz.
 // Yeni sürüm bekler; uygulamadaki "Yeni sürüm var" düğmesi skipWaiting gönderir.
-const VERSION = "vamoose-v0.2.2-8a9804bbb2";
+const VERSION = "vamoose-v0.3.1-44be5b3b3c";
 const FILES = ["./", "index.html", "style.css", "main.js", "game.js", "board.js", "creator.js", "share.js", "store.js", "fx.js", "config.js",
   "levels.json", "dailies.json", "manifest.webmanifest", "NotoSans-VF.woff2", "NotoSansMono-VF.woff2",
   "icon-192.png", "icon-512.png", "icon-maskable.png", "apple-touch-icon.png", "favicon.png",
-  "rules.js", "solver.js", "solver-worker.js", "verify.js", "codec.js", "generator.js", "daily.js", "calibrate.js", "metrics.js"];
+  "pack.js", "expert.json", "rules.js", "solver.js", "solver-worker.js", "verify.js", "codec.js", "generator.js", "daily.js", "calibrate.js", "metrics.js"];
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const c = await caches.open(VERSION);
