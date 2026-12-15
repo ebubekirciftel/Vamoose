@@ -2,11 +2,11 @@
 // v0.3.0: pack.js + expert.json eklendi. VERSION derlemede sürüm + içerik karmasıyla yazılır; dosyalar HTTP önbelleğini atlayarak indirilir
 // (cache:"reload"), böylece GitHub Pages'in max-age=600'ü eski dosyayı yeni önbelleğe sokamaz.
 // Yeni sürüm bekler; uygulamadaki "Yeni sürüm var" düğmesi skipWaiting gönderir.
-const VERSION = "vamoose-v0.3.1-44be5b3b3c";
-const FILES = ["./", "index.html", "style.css", "main.js", "game.js", "board.js", "creator.js", "share.js", "store.js", "fx.js", "config.js",
+const VERSION = "vamoose-v0.3.2-f73f591678";
+const FILES = ["./", "index.html", "style.css", "main.js", "game.js", "board.js", "creator.js", "minimap-toggle.js", "share.js", "store.js", "fx.js", "config.js",
   "levels.json", "dailies.json", "manifest.webmanifest", "NotoSans-VF.woff2", "NotoSansMono-VF.woff2",
   "icon-192.png", "icon-512.png", "icon-maskable.png", "apple-touch-icon.png", "favicon.png",
-  "pack.js", "expert.json", "rules.js", "solver.js", "solver-worker.js", "verify.js", "codec.js", "generator.js", "daily.js", "calibrate.js", "metrics.js"];
+  "pack.js", "expert.json", "rules.js", "solver.js", "solver-worker.js", "verify.js", "codec.js", "generator.js", "daily.js", "calibrate.js", "metrics.js", "bigfill.js", "fill-worker.js", "gen.js", "think.js", "bank.js", "creator-rules.js"];
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
     const c = await caches.open(VERSION);
@@ -33,7 +33,10 @@ self.addEventListener("fetch", (e) => {
     const hit = await caches.match(req, { ignoreSearch: true, cacheName: VERSION });
     if (hit) return hit;
     try {
-      return await fetch(req);
+      const res = await fetch(req);
+      // v0.3.2: bölüm bankası (bank/b<boyut>.json) ilk kullanımda yüklenir ve bu sürümün önbelleğine yazılır (sonra çevrimdışı da çalışır)
+      if (res.ok && /\/bank\/[^/]+\.json$/.test(url.pathname)) { try { (await caches.open(VERSION)).put(new Request(url.pathname.replace(/^.*\/bank\//, "bank/")), res.clone()); } catch {} }
+      return res;
     } catch {
       // çevrimdışı ve önbellekte yok: sayfa isteğine uygulama kabuğu, veri isteğine JSON hatası (HTML değil)
       if (req.mode === "navigate") return (await caches.match("index.html", { cacheName: VERSION })) || Response.error();

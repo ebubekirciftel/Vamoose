@@ -211,14 +211,19 @@ class App {
     const t = $("toast"); t.textContent = msg; t.hidden = false;
     clearTimeout(this._t); this._t = setTimeout(() => { t.hidden = true; }, ms);
   }
-  // Tema: "normal" (lacivert), "night" (gece: antrasit), "system" (telefonla aynı, canlı izler)
-  themeNow() { const t = store.get("settings").theme; return t === "night" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches) ? "night" : "normal"; }
+  // Tema: "normal" (lacivert), "night" (gece: antrasit), "siyah" (OLED #000), "system" (telefonla aynı; Siyah'a düşmez)
+  themeNow() {
+    const t = store.get("settings").theme;
+    if (t === "siyah") return "siyah";
+    return t === "night" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches) ? "night" : "normal";
+  }
   applyTheme() {
-    const night = this.themeNow() === "night", root = document.documentElement;
-    const was = root.dataset.theme === "night";
-    if (night) root.dataset.theme = "night"; else delete root.dataset.theme;
-    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = night ? "#17181c" : "#0a1226";
-    if (was !== night) {
+    const now = this.themeNow(), root = document.documentElement;
+    const was = root.dataset.theme || "normal";
+    if (now === "night" || now === "siyah") root.dataset.theme = now; else delete root.dataset.theme;
+    const m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.content = now === "siyah" ? "#000000" : now === "night" ? "#17181c" : "#0a1226";
+    if (was !== (root.dataset.theme || "normal")) {
       // açık tahtaları yeni renklerle yeniden çiz
       if (this.game && this.game.board && this.game.S) { this.game.board.build(this.game.S); if (this.game.hintId != null && this.game.S.alive[this.game.hintId]) this.game.board.setHint(this.game.hintId, this.game.S); this.game.drawMinimap(); }
       if (this.creator && this.creator.board && this.screen === "creator") this.creator.render();
@@ -497,7 +502,13 @@ class App {
       const code = levelCode(level, nm);
       return { code, nm, t: `${PRESETS[sel]}\nVamoose · ${nm ? "“" + nm + "” · " : ""}${level.arrows.length} ok · ${status.difficulty ? status.difficulty.label : ""}\n${baseUrl()}#L=${code}` };
     };
-    const upd = () => { $("sh-card").textContent = softBreak(text().t); };
+    // uzun link (büyük tahta: ~1500 karakter): kartta kısaltılmış gösterilir, "Paylaş" tam metni gönderir
+    const upd = () => {
+      const x = text();
+      let shown = x.t;
+      if (x.code.length > 300) shown = x.t.replace(x.code, x.code.slice(0, 24) + "…" + x.code.slice(-6)) + `\n(tam link ${x.code.length + baseUrl().length + 3} karakter; Paylaş tamamını gönderir)`;
+      $("sh-card").textContent = softBreak(shown);
+    };
     $("sh-presets").innerHTML = PRESETS.map((p, i) => `<button class="preset${i === 0 ? " sel" : ""}" role="radio" aria-checked="${i === 0}" data-i="${i}">${esc(p)}</button>`).join("");
     $("sh-presets").onclick = (e) => { const b = e.target.closest(".preset"); if (!b) return; sel = +b.dataset.i; $("sh-presets").querySelectorAll(".preset").forEach((q, i) => { q.classList.toggle("sel", i === sel); q.setAttribute("aria-checked", i === sel); }); upd(); };
     nameEl.oninput = upd; upd();
@@ -690,7 +701,7 @@ class App {
     this.openSheet(`<div class="sheet-h"><div class="h2">Ayarlar</div><button class="icon-btn" aria-label="Kapat" data-act="close-sheet"><svg><use href="#i-close"/></svg></button></div>
       ${this.isStandalone() ? "" : `<button class="toggle" data-act="install-steps"><span>Ana ekrana ekle</span><svg style="width:20px;height:20px;transform:rotate(180deg);color:var(--text-3)"><use href="#i-back"/></svg></button>`}
       <div class="small muted">Görünüm</div>
-      <div class="seg3" role="radiogroup" aria-label="Görünüm" id="set-theme">${[["normal", "Normal"], ["night", "Gece"], ["system", "Telefonla aynı"]].map(([k, l]) => `<button role="radio" data-theme="${k}" aria-pressed="${s.theme === k}" aria-checked="${s.theme === k}">${l}</button>`).join("")}</div>
+      <div class="seg3" role="radiogroup" aria-label="Görünüm" id="set-theme">${[["normal", "Normal"], ["night", "Gece"], ["siyah", "Siyah"], ["system", "Telefonla aynı"]].map(([k, l]) => `<button role="radio" data-theme="${k}" aria-pressed="${s.theme === k}" aria-checked="${s.theme === k}">${l}</button>`).join("")}</div>
       ${T("sound", "Ses")}${T("haptics", "Titreşim")}${T("colorblind", "Renk körlüğü modu")}${T("reduceMotion", "Hareketi azalt")}
       <label class="small muted" for="set-name">Adın (düello linkinde görünür, en fazla 12 harf)</label>
       <input class="field" id="set-name" maxlength="12" autocomplete="off" placeholder="İsteğe bağlı">

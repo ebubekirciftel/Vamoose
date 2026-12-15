@@ -3,7 +3,9 @@
 import { DIRS, DIR_LIST, MAX_W, MAX_H, MAX_ARROWS, MAX_LEN, KEY_COLORS } from "./rules.js";
 
 export const VERSION = 1;
-export const MAX_HASH = 2400;          // karakter; WhatsApp testinden sonra 1500'e inebilir
+export const VERSION_BIG = 2;          // v0.3.2: 16x16'dan büyük tahtalar (40x40'a kadar) ve 150'den çok ok için sıkı bit biçimi
+export const BIG_MAX_W = 40, BIG_MAX_H = 40, BIG_MAX_ARROWS = 1600;
+export const MAX_HASH = 2400;          // karakter; v0.3.2: 40x40 bölüm kodu en çok ~1400 karakter (bkz. creator.js MAX_LINK)
 const KIND = { normal: 0, daily: 1, picture: 2 };
 // Ok tür kodu (3 bit). 4-7 faz 2 için ayrıldı; v1 çözücüsü bunları "unsupported" ile reddeder.
 const T_NORMAL = 0, T_KEY = 1, T_LOCK = 2, T_LOCKKEY = 3;
@@ -56,7 +58,9 @@ function cleanName(s) {
 }
 
 // ---------- encode ----------
+export function needsBig(level) { return level.w > 16 || level.h > 16 || level.arrows.length > 150; }
 export function encodeLevel(level, opts = {}) {
+  if (needsBig(level)) return encodeBig(level, opts);
   const { w, h, arrows } = level;
   const floor = level.floor || [];
   const name = cleanName(opts.name ?? level.meta?.title ?? "");
@@ -98,7 +102,7 @@ function stepDir(from, to, w) {
 
 // ---------- decode (doğrulamalı) ----------
 export function decodeLevel(bytes) {
-  try { return decodeUnsafe(bytes); }
+  try { return bytes instanceof Uint8Array && bytes.length > 0 && (bytes[0] >> 4) === VERSION_BIG ? decodeBig(bytes) : decodeUnsafe(bytes); }
   catch (e) { return { ok: false, err: "format" }; }
 }
 function decodeUnsafe(bytes) {
@@ -197,6 +201,122 @@ function decodeUnsafe(bytes) {
   } catch (e) {
     if (e && e.trunc) return { ok: false, err: "truncated" };
     if (e instanceof TypeError || e instanceof RangeError) return { ok: false, err: e instanceof TypeError ? "name" : "format" };
+    return { ok: false, err: "format" };
+  }
+}
+
+
+// ---------- v2: büyük tahta biçimi (VERSION_BIG) ----------
+// Bayt 0: (2<<4)|(tür<<2)|ayna<<1|ad. Sonra bit akışı: w-1 (6) · h-1 (6) · n (11) · her ok (kafa hücresine göre sıralı):
+//   kafa aralığı (Exp-Golomb, önceki kafadan beri boş hücre sayısı+1) · boy-1 (3) · yön (2) · özel (1)
+//   [özel: tür 2 bit (1 anahtar, 2 kilit, 3 kilit+anahtar) · kilit rengi 2 · anahtar rengi 2] · boy-2 geri adım (2'şer, ilk adım yönün tersi).
+//   Ayna varsa: sayı (EG) · her ayna: hücre aralığı (EG) · yön (1). Bit akışı bayta tamamlanır; sonra [ad uzunluğu, ad] ve CRC16.
+// Ok kimlikleri kafa sırasına göre yeniden atanır (oyun için fark etmez; renkler çözümde yeniden hesaplanır).
+class BitW {
+  constructor() { this.out = []; this.acc = 0; this.nb = 0; }
+  put(v, b) { for (let i = b - 1; i >= 0; i--) { this.acc = (this.acc << 1) | ((v >> i) & 1); if (++this.nb === 8) { this.out.push(this.acc); this.acc = 0; this.nb = 0; } } }
+  eg(v) { v += 1; const b = 31 - Math.clz32(v); this.put(0, b); this.put(v, b + 1); }     // v >= 0
+  flush() { if (this.nb) { this.out.push(this.acc << (8 - this.nb)); this.acc = 0; this.nb = 0; } }
+}
+class BitR {
+  constructor(bytes, p, end) { this.b = bytes; this.pos = p * 8; this.end = end * 8; }
+  get(n) { let v = 0; for (let i = 0; i < n; i++) { if (this.pos >= this.end) throw { trunc: true }; v = (v << 1) | ((this.b[this.pos >> 3] >> (7 - (this.pos & 7))) & 1); this.pos++; } return v; }
+  eg() { let z = 0; while (this.get(1) === 0) { if (++z > 20) throw { trunc: true }; } return ((1 << z) | (z ? this.get(z) : 0)) - 1; }
+  bytePos() { return (this.pos + 7) >> 3; }
+}
+export function encodeBig(level, opts = {}) {
+  const { w, h } = level, floor = level.floor || [];
+  const name = cleanName(opts.name ?? level.meta?.title ?? "");
+  const kind = KIND[opts.kind || "normal"];
+  const arrows = level.arrows.slice().sort((a, b) => a.cells[a.cells.length - 1] - b.cells[b.cells.length - 1]);
+  const bw = new BitW();
+  bw.put(w - 1, 6); bw.put(h - 1, 6); bw.put(arrows.length, 11);
+  let prev = -1;
+  for (const a of arrows) {
+    const len = a.cells.length, head = a.cells[len - 1];
+    bw.eg(head - prev - 1); prev = head;
+    bw.put(len - 1, 3); bw.put(DIRV[a.dir], 2);
+    if (len >= 2 && stepDir(a.cells[len - 2], head, w) !== [0, 1, 2, 3][DIRV[a.dir]]) throw new Error("yön gövdeyle uyuşmuyor");
+    const isKey = a.keyColor != null, isLock = a.type === "lock";
+    if (isKey || isLock) { bw.put(1, 1); bw.put(isLock ? (isKey ? 3 : 2) : 1, 2); bw.put(a.lc ?? 0, 2); bw.put(a.keyColor ?? 0, 2); } else bw.put(0, 1);
+    for (let i = len - 2; i >= 1; i--) bw.put(stepDir(a.cells[i], a.cells[i - 1], w), 2);
+  }
+  if (floor.length) {
+    const fl = floor.slice().sort((a, b) => a.cell - b.cell);
+    bw.eg(fl.length - 1); let pc = -1;
+    for (const f of fl) { bw.eg(f.cell - pc - 1); pc = f.cell; bw.put(f.orient === "back" ? 1 : 0, 1); }
+  }
+  bw.flush();
+  const out = [(VERSION_BIG << 4) | (kind << 2) | (floor.length ? 2 : 0) | (name ? 1 : 0), ...bw.out];
+  if (name) { const b = enc.encode(name); out.push(b.length, ...b); }
+  const c = crc16(out);
+  out.push(c >> 8, c & 255);
+  return Uint8Array.from(out);
+}
+export function decodeBig(bytes) {
+  try {
+    const L = bytes.length;
+    if (L < 8) return { ok: false, err: "truncated" };
+    if (crc16(bytes, L - 2) !== ((bytes[L - 2] << 8) | bytes[L - 1])) return { ok: false, err: "crc" };
+    const body = L - 2, b0 = bytes[0];
+    const kind = (b0 >> 2) & 3, hasName = b0 & 1, hasFloor = b0 & 2;
+    if (kind === 2) return { ok: false, err: "unsupported" };
+    if (kind === 3) return { ok: false, err: "format" };
+    const r = new BitR(bytes, 1, body);
+    const w = r.get(6) + 1, h = r.get(6) + 1, n = r.get(11);
+    if (w < 2 || h < 2 || w > BIG_MAX_W || h > BIG_MAX_H) return { ok: false, err: "bounds" };
+    if (n < 1 || n > BIG_MAX_ARROWS || n > w * h) return { ok: false, err: "bounds" };
+    const occ = new Int16Array(w * h).fill(-1), arrows = [];
+    const OPP = { U: "D", D: "U", L: "R", R: "L" };
+    let prev = -1;
+    for (let id = 0; id < n; id++) {
+      const head = prev + 1 + r.eg(); prev = head;
+      if (head >= w * h) return { ok: false, err: "bounds" };
+      const len = r.get(3) + 1, dir = DIR_LIST[r.get(2)];
+      let t = 0, lc = 0, kc = 0;
+      if (r.get(1)) { t = r.get(2); lc = r.get(2); kc = r.get(2); if (t === 0) return { ok: false, err: "format" }; }
+      const cells = [head];
+      let x = head % w, y = (head / w) | 0;
+      const step = (d) => { const [dx, dy] = DIRS[d]; x += dx; y += dy; if (x < 0 || y < 0 || x >= w || y >= h) throw { bounds: true }; cells.push(y * w + x); };
+      if (len >= 2) { step(OPP[dir]); for (let s = 0; s < len - 2; s++) step(DIR_LIST[r.get(2)]); }
+      cells.reverse();
+      for (const c of cells) { if (occ[c] >= 0) return { ok: false, err: "overlap" }; occ[c] = id; }
+      const arrow = { id, cells, dir, type: "normal", color: id % 6, keyColor: null, lc: null };
+      if (t === 2 || t === 3) { if (lc >= KEY_COLORS) return { ok: false, err: "key" }; arrow.type = "lock"; arrow.lc = lc; }
+      if (t === 1 || t === 3) { if (kc >= KEY_COLORS) return { ok: false, err: "key" }; arrow.keyColor = kc; }
+      if (t === 3 && lc === kc) return { ok: false, err: "key" };
+      arrows.push(arrow);
+    }
+    const floor = [];
+    if (hasFloor) {
+      const fc = r.eg() + 1;
+      if (fc > w * h) return { ok: false, err: "floor" };
+      let pc = -1;
+      for (let i = 0; i < fc; i++) {
+        const cell = pc + 1 + r.eg(); pc = cell; const orient = r.get(1) ? "back" : "fwd";
+        if (cell >= w * h || occ[cell] >= 0) return { ok: false, err: "floor" };
+        floor.push({ cell, kind: "mirror", orient });
+      }
+    }
+    let p = r.bytePos(), name = "";
+    if (hasName) {
+      if (p >= body) return { ok: false, err: "truncated" };
+      const nl = bytes[p++];
+      if (nl < 1 || nl > 20 || p + nl > body) return { ok: false, err: "name" };
+      name = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(p, p + nl));
+      p += nl;
+      if (cleanName(name) !== name) return { ok: false, err: "name" };
+    }
+    if (p !== body) return { ok: false, err: "trailing" };
+    const keys = new Array(KEY_COLORS).fill(0);
+    for (const a of arrows) if (a.keyColor != null) keys[a.keyColor]++;
+    if (keys.some(k => k > 1)) return { ok: false, err: "key" };
+    for (const a of arrows) if (a.type === "lock" && !keys[a.lc]) return { ok: false, err: "lock" };
+    return { ok: true, kind: ["normal", "daily", "picture"][kind], level: { v: 1, w, h, arrows, floor, art: null, meta: { title: name, author: "", gen: 0 } } };
+  } catch (e) {
+    if (e && e.trunc) return { ok: false, err: "truncated" };
+    if (e && e.bounds) return { ok: false, err: "bounds" };
+    if (e instanceof TypeError) return { ok: false, err: "name" };
     return { ok: false, err: "format" };
   }
 }

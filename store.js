@@ -55,11 +55,11 @@ const SANE = {
   settings(v) {
     const o = isObj(v) ? v : {}, d = DEF.settings;
     return { schema: 2, sound: bool(o.sound, d.sound), haptics: bool(o.haptics, d.haptics), reduceMotion: bool(o.reduceMotion, d.reduceMotion), colorblind: bool(o.colorblind, d.colorblind), eyes: true,
-      theme: ["normal", "night", "system"].includes(o.theme) ? o.theme : d.theme };
+      theme: ["normal", "night", "siyah", "system"].includes(o.theme) ? o.theme : d.theme };
   },
   custom(v) {
     return arr(v, x => isObj(x) && typeof x.payload === "string" && x.payload.length > 4, 50).map(x => ({ id: str(x.id, "x"), payload: x.payload, title: str(x.title, "", 20),
-      w: int(x.w, 7, 2, 16), h: int(x.h, 7, 2, 16), n: int(x.n, 0, 0, 999), diff: str(x.diff, "", 10), createdAt: int(x.createdAt, 0), shares: int(x.shares, 0, 0, 1e6) }));
+      w: int(x.w, 7, 2, 40), h: int(x.h, 7, 2, 40), n: int(x.n, 0, 0, 1600), diff: str(x.diff, "", 10), createdAt: int(x.createdAt, 0), shares: int(x.shares, 0, 0, 1e6) }));
   },
   stats(v) {
     const o = isObj(v) ? v : {};
@@ -73,7 +73,7 @@ const SANE = {
   about(v) { const o = isObj(v) ? v : {}; return { schema: 1, lastSeenYakinda: int(o.lastSeenYakinda, 0, 0) }; },
   install(v) { const o = isObj(v) ? v : {}; return { schema: 1, dismissed: bool(o.dismissed, false), installed: bool(o.installed, false) }; },
   draft(v) {
-    if (!isObj(v) || !Number.isInteger(v.w) || !Number.isInteger(v.h) || v.w < 2 || v.h < 2 || v.w > 16 || v.h > 16 || !Array.isArray(v.arrows)) return null;
+    if (!isObj(v) || !Number.isInteger(v.w) || !Number.isInteger(v.h) || v.w < 2 || v.h < 2 || v.w > 40 || v.h > 40 || !Array.isArray(v.arrows)) return null;
     const N = v.w * v.h;
     const okA = v.arrows.every(a => isObj(a) && Array.isArray(a.cells) && a.cells.length && a.cells.every(c => Number.isInteger(c) && c >= 0 && c < N) && "UDLR".includes(a.dir));
     return okA ? { ...v, floor: Array.isArray(v.floor) ? v.floor.filter(f => isObj(f) && Number.isInteger(f.cell) && f.cell >= 0 && f.cell < N) : [] } : null;

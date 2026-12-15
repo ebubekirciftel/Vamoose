@@ -36,7 +36,7 @@ export class Board {
   // Kafa üçgeni: uç 0.46 hücre önde, taban yarı genişliği 0.38-0.40 hücre. Gecede taban hafif kavisli (örnekteki gibi).
   headPath(hx, hy, dx, dy) {
     const px = -dy, py = dx;
-    if (this.night) {
+    if (this.night && !this.siyah) {
       const tx = hx + dx * 47, ty = hy + dy * 47, bx = hx - dx * 2, by = hy - dy * 2, a = 38;
       return `M${tx} ${ty} L${bx + px * a} ${by + py * a} Q${bx} ${by} ${bx - px * a} ${by - py * a}Z`;
     }
@@ -54,25 +54,29 @@ export class Board {
     svg.setAttribute("viewBox", `${-PAD} ${-PAD} ${w * S + 2 * PAD} ${h * S + 2 * PAD}`);
     if (this.opts.big !== false && w * h > 700) svg.classList.add("big");
     svg.textContent = "";
-    this.night = document.documentElement.dataset.theme === "night";
+    const theme = document.documentElement.dataset.theme;
+    this.siyah = theme === "siyah";
+    this.night = theme === "night" || this.siyah;
     this.cols = this.palette();
     this.kcols = [0, 1, 2, 3].map(i => cssVar("--k" + i));
     const defs = el("defs", {}, svg);
     if (this.opts.cb) {
+      const pink = this.siyah ? "#000000" : "#0b1328";
       ["stripe", "dot", "check", "wave", "cross", "none"].forEach((p, i) => {
         const pt = el("pattern", { id: "pt" + i, width: 24, height: 24, patternUnits: "userSpaceOnUse" }, defs);
-        if (p === "stripe") el("path", { d: "M-6 30 L30 -6 M-6 6 L6 -6 M18 30 L30 18", stroke: "#0b1328", "stroke-width": 5, opacity: .35 }, pt);
-        if (p === "dot") el("circle", { cx: 12, cy: 12, r: 4, fill: "#0b1328", opacity: .35 }, pt);
-        if (p === "check") { el("rect", { x: 0, y: 0, width: 12, height: 12, fill: "#0b1328", opacity: .25 }, pt); el("rect", { x: 12, y: 12, width: 12, height: 12, fill: "#0b1328", opacity: .25 }, pt); }
-        if (p === "wave") el("path", { d: "M0 12 Q6 4 12 12 T24 12", stroke: "#0b1328", "stroke-width": 4, fill: "none", opacity: .35 }, pt);
-        if (p === "cross") el("path", { d: "M12 4 V20 M4 12 H20", stroke: "#0b1328", "stroke-width": 4, opacity: .35 }, pt);
+        if (p === "stripe") el("path", { d: "M-6 30 L30 -6 M-6 6 L6 -6 M18 30 L30 18", stroke: pink, "stroke-width": 5, opacity: .35 }, pt);
+        if (p === "dot") el("circle", { cx: 12, cy: 12, r: 4, fill: pink, opacity: .35 }, pt);
+        if (p === "check") { el("rect", { x: 0, y: 0, width: 12, height: 12, fill: pink, opacity: .25 }, pt); el("rect", { x: 12, y: 12, width: 12, height: 12, fill: pink, opacity: .25 }, pt); }
+        if (p === "wave") el("path", { d: "M0 12 Q6 4 12 12 T24 12", stroke: pink, "stroke-width": 4, fill: "none", opacity: .35 }, pt);
+        if (p === "cross") el("path", { d: "M12 4 V20 M4 12 H20", stroke: pink, "stroke-width": 4, opacity: .35 }, pt);
       });
     }
     el("rect", { x: -PAD, y: -PAD, width: w * S + 2 * PAD, height: h * S + 2 * PAD, rx: Math.max(28, PAD * 1.4), fill: "var(--board)", stroke: this.night ? "rgba(255,255,255,.06)" : "", "stroke-width": this.night ? 3 : "" }, svg);
     // ızgara: tek desen dolgusu (hücre başına öğe yok; 40x40'ta da hafif). Normal: yuvarlak kare hücre, gece: silik nokta.
     const pid = "cellpt" + (++Board._pid);
     const pt = el("pattern", { id: pid, width: S, height: S, patternUnits: "userSpaceOnUse" }, defs);
-    if (this.night && !this.opts.edit) el("circle", { cx: S / 2, cy: S / 2, r: 8, fill: "var(--cell-dot)" }, pt);
+    if (this.siyah && !this.opts.edit) el("path", { d: `M0 0 H${S} M0 0 V${S}`, stroke: "var(--cell-line)", "stroke-width": 2 }, pt);
+    else if (this.night && !this.opts.edit) el("circle", { cx: S / 2, cy: S / 2, r: 8, fill: "var(--cell-dot)" }, pt);
     else el("rect", { x: 8, y: 8, width: S - 16, height: S - 16, rx: 22, fill: "var(--cell)", stroke: this.opts.edit ? "var(--cell-line)" : "", "stroke-width": this.opts.edit ? 2 : "" }, pt);
     el("rect", { x: 0, y: 0, width: w * S, height: h * S, fill: `url(#${pid})` }, svg);
     this.floorLayer = el("g", {}, svg);
@@ -117,20 +121,20 @@ export class Board {
     const hl = flags.blocker || flags.hint;
     const px = -dy, py = dx;
     const tipD = this.headPath(head[0], head[1], dx, dy);
-    const hlCol = flags.blocker ? (night ? "#cfccc5" : "#ffffff") : "var(--brand)";
+    const hlCol = flags.blocker ? (night ? "#c9c5bc" : "#ffffff") : "var(--brand)";
     if (hl) {
       el("polyline", { points: line, fill: "none", stroke: hlCol, "stroke-width": 92, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: .3, class: "pulse" }, g);
       el("polyline", { points: line, fill: "none", stroke: hlCol, "stroke-width": 72, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
       el("path", { d: tipD, fill: hlCol, stroke: hlCol, "stroke-width": 24, "stroke-linejoin": "round" }, g);
     }
     if (flags.failed) {
-      const ring = night ? "#1b1c20" : "#0b1328";
+      const ring = this.siyah ? "#080808" : night ? "#1b1c20" : "#0b1328";
       el("polyline", { points: line, fill: "none", stroke: "var(--bad)", "stroke-width": 80, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
       el("polyline", { points: line, fill: "none", stroke: ring, "stroke-width": 66, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
       el("path", { d: tipD, fill: "none", stroke: "var(--bad)", "stroke-width": 30, "stroke-linejoin": "round" }, g);
     }
     // gece: yumuşak gölge (filtre yok: büyük tahtada hızlı)
-    if (night && !hl && !flags.failed) {
+    if (night && !this.siyah && !hl && !flags.failed) {
       el("polyline", { class: "fx", points: line, fill: "none", stroke: "#0e0f12", "stroke-width": 58, "stroke-linecap": "round", "stroke-linejoin": "round", transform: "translate(0,7)", opacity: .45 }, g);
       el("path", { class: "fx", d: tipD, fill: "#0e0f12", stroke: "#0e0f12", "stroke-width": 8, "stroke-linejoin": "round", transform: "translate(0,7)", opacity: .45 }, g);
     }
@@ -138,7 +142,7 @@ export class Board {
     el("polyline", { points: line, fill: "none", stroke: c, "stroke-width": 56, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: op }, g);
     if (this.opts.cb) el("polyline", { points: line, fill: "none", stroke: `url(#pt${a.color % 6})`, "stroke-width": 56, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
     el("path", { d: tipD, fill: c, stroke: c, "stroke-width": night ? 8 : 4, "stroke-linejoin": "round", opacity: op }, g);
-    if (night && !single) el("polyline", { class: "fx", points: line, fill: "none", stroke: "#ffffff", "stroke-width": 17, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: .10, transform: "translate(-7,-7)" }, g);
+    if (night && !this.siyah && !single) el("polyline", { class: "fx", points: line, fill: "none", stroke: "#ffffff", "stroke-width": 17, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: .10, transform: "translate(-7,-7)" }, g);
     if (!flags.dim && !(single && (a.type === "lock" || a.keyColor != null))) {
       // gözler: tek beyaz yol + tek göz bebeği yolu (az öğe)
       const big = flags.failed ? 0.8 : 1;
@@ -151,13 +155,13 @@ export class Board {
         const qx = cx + dx * er * .35, qy = cy + dy * er * .35, q = er * .55;
         dp += `M${qx - q} ${qy}a${q} ${q} 0 1 0 ${2 * q} 0a${q} ${q} 0 1 0 ${-2 * q} 0`;
       });
-      el("path", { d: dw, fill: night ? "#d9d6cf" : "#ffffff" }, g);
-      el("path", { d: dp, fill: night ? "#1c1d21" : "#14141e" }, g);
+      el("path", { d: dw, fill: this.siyah ? "#c9c5bc" : night ? "#d9d6cf" : "#ffffff" }, g);
+      el("path", { d: dp, fill: this.siyah ? "#000000" : night ? "#1c1d21" : "#14141e" }, g);
       if (flags.failed) [1, -1].forEach(sg => {
         const cx = ex + px * side * sg, cy = ey + py * side * sg;
         const bx = cx - dx * 12, by = cy - dy * 12;
         const ox = bx + px * 10 * sg, oy = by + py * 10 * sg, ix = bx - px * 9 * sg + dx * 5, iy = by - py * 9 * sg + dy * 5;
-        el("path", { d: `M${ox} ${oy} L${ix} ${iy}`, stroke: night ? "#1c1d21" : "#0b1328", "stroke-width": 5, "stroke-linecap": "round" }, g);
+        el("path", { d: `M${ox} ${oy} L${ix} ${iy}`, stroke: this.siyah ? "#000000" : night ? "#1c1d21" : "#0b1328", "stroke-width": 5, "stroke-linecap": "round" }, g);
       });
     }
     // rozet gövdenin ortasında (kafada değil); tek hücreli okta hücre merkezinin biraz gerisinde
@@ -170,16 +174,18 @@ export class Board {
       const b = el("g", { transform: `translate(${mid[0]},${mid[1]})${single ? " scale(.86)" : ""}`, class: isLock ? "badge-lock" : "badge-key" }, g);
       if (isLock) {
         // kilit: koyu yuvarlatılmış kare + renkli kalın çerçeve + beyaz asma kilit + şekil
-        el("rect", { x: -37, y: -37, width: 74, height: 74, rx: 18, fill: "#0b1328", stroke: kc, "stroke-width": 8 }, b);
-        el("path", { d: open ? "M-13 -5 V-15 a13 13 0 0 1 26 0 V-20" : "M-13 -5 V-15 a13 13 0 0 1 26 0 V-5", fill: "none", stroke: open ? kc : "#fff", "stroke-width": 7, "stroke-linecap": "round", transform: open ? "translate(0,-3)" : undefined }, b);
-        el("rect", { x: -20, y: -6, width: 40, height: 30, rx: 7, fill: open ? kc : "#fff" }, b);
-        keyGlyph(b, KEYSHAPE[a.lc], 0, 9, 8, "#0b1328");
+        const lockFill = this.siyah ? "#080808" : "#0b1328", paper = this.siyah ? "#c9c5bc" : "#fff";
+        el("rect", { x: -37, y: -37, width: 74, height: 74, rx: 18, fill: lockFill, stroke: kc, "stroke-width": 8 }, b);
+        el("path", { d: open ? "M-13 -5 V-15 a13 13 0 0 1 26 0 V-20" : "M-13 -5 V-15 a13 13 0 0 1 26 0 V-5", fill: "none", stroke: open ? kc : paper, "stroke-width": 7, "stroke-linecap": "round", transform: open ? "translate(0,-3)" : undefined }, b);
+        el("rect", { x: -20, y: -6, width: 40, height: 30, rx: 7, fill: open ? kc : paper }, b);
+        keyGlyph(b, KEYSHAPE[a.lc], 0, 9, 8, lockFill);
       } else {
         // anahtar: renkli dolu daire + koyu anahtar + beyaz halka
-        el("circle", { r: 37, fill: kc, stroke: "#fff", "stroke-width": 6 }, b);
-        el("circle", { cx: -12, cy: 0, r: 12, fill: "none", stroke: "#0b1328", "stroke-width": 7 }, b);
-        el("path", { d: "M0 0 H26 M17 0 V11 M25 0 V10", stroke: "#0b1328", "stroke-width": 7, "stroke-linecap": "round" }, b);
-        keyGlyph(b, KEYSHAPE[a.keyColor], -12, 0, 4.5, "#0b1328");
+        const keyInk = this.siyah ? "#080808" : "#0b1328", keyPaper = this.siyah ? "#c9c5bc" : "#fff";
+        el("circle", { r: 37, fill: kc, stroke: keyPaper, "stroke-width": 6 }, b);
+        el("circle", { cx: -12, cy: 0, r: 12, fill: "none", stroke: keyInk, "stroke-width": 7 }, b);
+        el("path", { d: "M0 0 H26 M17 0 V11 M25 0 V10", stroke: keyInk, "stroke-width": 7, "stroke-linecap": "round" }, b);
+        keyGlyph(b, KEYSHAPE[a.keyColor], -12, 0, 4.5, keyInk);
       }
     }
     if (flags.stuck) a.cells.forEach(cc => { const [x, y] = xy(cc, w); el("rect", { x: x * S + 6, y: y * S + 6, width: S - 12, height: S - 12, rx: 18, fill: "none", stroke: "var(--bad)", "stroke-width": 6, "stroke-dasharray": "10 8" }, g); });
@@ -277,13 +283,15 @@ export class Board {
     const g = el("g", { class: "arrow exiting" }, this.topLayer);
     const mk = (attrs) => el("polyline", { fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round", ...attrs }, g);
     const night = this.night;
-    const shadow = night ? mk({ class: "fx", stroke: "#0e0f12", "stroke-width": 58, opacity: .45, transform: "translate(0,7)" }) : null;
+    const shadow = (night && !this.siyah) ? mk({ class: "fx", stroke: "#0e0f12", "stroke-width": 58, opacity: .45, transform: "translate(0,7)" }) : null;
     const body = mk({ stroke: c, "stroke-width": 56 });
     const pat = this.opts.cb ? mk({ stroke: `url(#pt${a.color % 6})`, "stroke-width": 56 }) : null;
-    const shine = night ? mk({ class: "fx", stroke: "#fff", "stroke-width": 17, opacity: .10, transform: "translate(-7,-7)" }) : null;
+    const shine = (night && !this.siyah) ? mk({ class: "fx", stroke: "#fff", "stroke-width": 17, opacity: .10, transform: "translate(-7,-7)" }) : null;
     const tipEl = el("path", { fill: c, stroke: c, "stroke-width": night ? 8 : 4, "stroke-linejoin": "round" }, g);
     const eyes = el("g", {}, g);
-    [1, -1].forEach(sg => { el("circle", { cx: night ? -10 : -12, cy: (night ? 14 : 13) * sg, r: night ? 10.5 : 10, fill: night ? "#d9d6cf" : "#fff" }, eyes); el("circle", { cx: (night ? -10 : -12) + 3.6, cy: (night ? 14 : 13) * sg, r: 5.6, fill: night ? "#1c1d21" : "#14141e" }, eyes); });
+    const ew = this.siyah ? "#c9c5bc" : night ? "#d9d6cf" : "#fff";
+    const ep = this.siyah ? "#000000" : night ? "#1c1d21" : "#14141e";
+    [1, -1].forEach(sg => { el("circle", { cx: night ? -10 : -12, cy: (night ? 14 : 13) * sg, r: night ? 10.5 : 10, fill: ew }, eyes); el("circle", { cx: (night ? -10 : -12) + 3.6, cy: (night ? 14 : 13) * sg, r: 5.6, fill: ep }, eyes); });
     const cells = rayCells.length + a.cells.length + 1;
     const dur = Math.min(650, 380 + 11 * cells) * (Board.timeScale || 1);   // v0.2.2: ~1.5x yavaş (400-650 ms)
     const t0 = performance.now();

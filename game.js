@@ -3,6 +3,7 @@ import { prepare, newState, tap, undo, canUndo, restart, checkExit, freeArrows, 
 import { Board } from "./board.js";
 import { fx } from "./fx.js";
 import { store } from "./store.js";
+import { setupMinimapToggle } from "./minimap-toggle.js";
 import { fmtTime } from "./share.js";
 
 const $ = (id) => document.getElementById(id);
@@ -28,6 +29,7 @@ export class Game {
     window.addEventListener("pointermove", (e) => this.onMove(e), { passive: true });
     window.addEventListener("pointerup", (e) => this.onUp(e));
     window.addEventListener("pointercancel", (e) => { this.pointers.delete(e.pointerId); if (!this.pointers.size) this.gesture = null; });
+    this.mmT = setupMinimapToggle($("g-minimap"), () => { if (this.active && this.P) this.applyZoom(); });
     const mm = $("g-minimap");
     mm.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); this._mmDrag = true; this.minimapJump(e); });
     mm.addEventListener("pointermove", (e) => { if (this._mmDrag) this.minimapJump(e); });
@@ -63,7 +65,7 @@ export class Game {
     this.board.onBuilt = () => { if (this.z && this.z.s > 1) this.applyZoom(); };   // yeniden çizim (geri al, tema) görünümü bozmasın
     this.zoomable = Math.max(spec.level.w, spec.level.h) >= 9;
     this.minimap = $("g-minimap");
-    this.minimap.hidden = !(Math.max(spec.level.w, spec.level.h) >= 23);
+    this.mmT.setAvailable(Math.max(spec.level.w, spec.level.h) >= 23);
     this.z = { s: 1, tx: 0, ty: 0 }; this._vb = false; this.fitW = 0; this.fitH = 0;
     $("g-title").textContent = spec.title;
     $("g-sub").textContent = spec.sub || "";
@@ -94,7 +96,7 @@ export class Game {
   maxZoom() { const c = this.cell || 20; return Math.max(3, Math.min(8, 46 / c)); }
   // mini harita: tüm tahta + görünen alan çerçevesi. Dokun/sürükle: o bölgeye git.
   drawMinimap() {
-    const m = this.minimap; if (!m || m.hidden || !this.P) return;
+    const m = this.minimap; if (!m || !this.mmT.visible || !this.P) return;
     const { w, h } = this.P, S = this.S;
     const maxS = 92, k = Math.max(1.5, Math.min(maxS / w, maxS / h));
     const cw = Math.round(w * k), ch = Math.round(h * k), dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -146,7 +148,7 @@ export class Game {
     $("g-hearts").classList.toggle("many", this.maxHearts > 3);
     $("g-left").textContent = `${S.aliveCount} yılan kaldı`;
     const n = this.P.arrows.length; $("g-prog-i").style.width = `${Math.round(100 * (n - S.aliveCount) / n)}%`;
-    if (this.minimap && !this.minimap.hidden) requestAnimationFrame(() => this.drawMinimap());
+    if (this.minimap && this.mmT.visible) requestAnimationFrame(() => this.drawMinimap());
     const cap = this.spec.hintCap;
     const hints = cap != null ? Math.min(store.get("save").hints, Math.max(0, cap - S.hintsUsed)) : store.get("save").hints;
     const hn = $("g-hint-n"); hn.textContent = hints; hn.classList.toggle("zero", hints <= 0);
@@ -219,7 +221,7 @@ export class Game {
     const { W, H, bw, bh, bx, by } = this.boardBox(), s = this.z.s;
     // kaydırma sınırı: tahtanın kenarı ekranın kenarına kadar gelir, boş zemine kaçmaz
     // mini harita açıksa sağ/alt kenara ~harita kadar pay: köşedeki yılan haritanın altından çıkarılabilsin
-    const ex = this.minimap && !this.minimap.hidden ? 108 : 0;
+    const ex = this.mmT ? this.mmT.extra() : 0;
     const clamp = (t, V, b0, bl) => s * bl >= V ? Math.min(-s * b0, Math.max(V - s * (b0 + bl) - ex, t)) : (V - s * bl) / 2 - s * b0;
     this.z.tx = clamp(this.z.tx, W, bx, bw);
     this.z.ty = clamp(this.z.ty, H, by, bh);
@@ -238,7 +240,7 @@ export class Game {
       svg.style.borderRadius = "0";
     }
     this.zoomEl.style.transform = "";
-    if (this.minimap && !this.minimap.hidden) { cancelAnimationFrame(this._mmRaf); this._mmRaf = requestAnimationFrame(() => this.drawMinimap()); }
+    if (this.minimap && this.mmT.visible) { cancelAnimationFrame(this._mmRaf); this._mmRaf = requestAnimationFrame(() => this.drawMinimap()); }
   }
   // fare tekerleği / trackpad (masaüstü testi ve tablet klavyesi için)
   wheelZoom(e) {

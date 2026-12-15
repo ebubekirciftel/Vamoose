@@ -4,6 +4,13 @@
 import { prepare, newState, checkExit, cloneState, freeArrows } from "./rules.js";
 
 export const LIMITS = { timeMs: 300, maxNodes: 200000 };
+// v0.3.2: büyük tahtada (40x40'a kadar) süre/düğüm sınırı tahtayla ölçeklenir. İş listesi çözücüsü dogrusal olduğundan
+// sınır pratikte hiç dolmaz; dolarsa sonuç yine dürüstçe "unverified" (asla yanlış "solvable" yok).
+export function limitsFor(level) {
+  const cells = (level.w || 0) * (level.h || 0), n = (level.arrows || []).length;
+  if (cells <= 256 && n <= 150) return LIMITS;
+  return { timeMs: 1200, maxNodes: Math.max(LIMITS.maxNodes, 400 * n + 20 * cells) };
+}
 const MONO_TYPES = new Set(["normal", "lock"]);   // v1: ayna zemindir, tür değil
 
 export function isMonotone(level) {
@@ -11,7 +18,43 @@ export function isMonotone(level) {
 }
 
 // v1 hızlı yol: bir ok bir kez çıkabilir olduysa hep öyle kalır -> açgözlü soyma.
+// v0.3.2: iş listesi (worklist) ile DOGRUSAL zamanlı. Engellenen ok, engelleyen okun "bekleyenler" listesine girer; engelleyen
+// çıkınca yalnızca onlar yeniden denenir. 40x40 (1000+ ok) tahtada da milisaniyeler. Sonuç eskisiyle aynı (solveMonotonePasses ile çapraz test).
 export function solveMonotone(P, S0, lim = LIMITS) {
+  const S = cloneState(S0);
+  const t0 = now();
+  const n = P.arrows.length;
+  let nodes = 0;
+  const order = [];
+  const waiters = Array.from({ length: n }, () => null);
+  const queue = [];
+  for (let i = 0; i < n; i++) if (S.alive[i]) queue.push(i);
+  const perm = new Uint8Array(n);                       // kalıcı takılı (kendi gövdesi / ayna döngüsü / anahtarsız kilit)
+  for (let qi = 0; qi < queue.length; qi++) {
+    const i = queue[qi];
+    if (!S.alive[i]) continue;
+    if (++nodes > lim.maxNodes || ((nodes & 63) === 0 && now() - t0 > lim.timeMs)) return { status: "unverified", nodes };
+    const r = checkExit(P, S, i);
+    if (r.exits) {
+      S.alive[i] = 0; S.aliveCount--;
+      const k = P.arrows[i].keyColor; if (k != null) S.keyOpen |= 1 << k;
+      order.push(i);
+      const ws = waiters[i];
+      if (ws) { for (const j of ws) if (S.alive[j]) queue.push(j); waiters[i] = null; }
+    } else {
+      const b = r.blockedBy;
+      if (b == null || b < 0 || b === i || !S.alive[b]) { perm[i] = 1; continue; }
+      (waiters[b] || (waiters[b] = [])).push(i);
+    }
+  }
+  if (S.aliveCount === 0) return { status: "solvable", order, nodes };
+  const stuck = [];
+  for (let i = 0; i < n; i++) if (S.alive[i]) stuck.push(i);
+  return { status: "unsolvable", stuck, blocking: blockingEdges(P, S, stuck), cycle: findBlockingCycle(P, S, stuck), nodes };
+}
+
+// Eski geçişli sürüm (v0.3.1'e kadar). Yalnızca çapraz test için dışa açık; uygulama kullanmaz.
+export function solveMonotonePasses(P, S0, lim = LIMITS) {
   const S = cloneState(S0);
   const t0 = now();
   let nodes = 0;
@@ -89,8 +132,9 @@ export function blockingEdges(P, S, stuck) {
 }
 
 // Tek giriş noktası. Ham bölüm alır, asla fırlatmaz.
-export function solve(level, lim = LIMITS) {
+export function solve(level, lim) {
   try {
+    lim = lim || limitsFor(level);
     const P = prepare(level);
     const S = newState(P);
     return isMonotone(level) ? solveMonotone(P, S, lim) : solveGeneral(P, S, lim);

@@ -1,0 +1,137 @@
+{
+ "v": 1,
+ "gen": "v0.3.2",
+ "cuts": {
+  "thinkIndex": [
+   120,
+   250,
+   400
+  ],
+  "score": [
+   24,
+   50,
+   80
+  ]
+ },
+ "labels": [
+  "Kolay",
+  "Orta",
+  "Zor",
+  "Uzman"
+ ],
+ "sizes": {
+  "12": {
+   "file": "bank-12.json",
+   "bytes": 5835,
+   "counts": {
+    "Kolay": 4,
+    "Orta": 4,
+    "Zor": 8,
+    "Uzman": 8
+   },
+   "variants": {
+    "Kolay": 32,
+    "Orta": 32,
+    "Zor": 64,
+    "Uzman": 62
+   }
+  },
+  "16": {
+   "file": "bank-16.json",
+   "bytes": 7979,
+   "counts": {
+    "Kolay": 4,
+    "Orta": 4,
+    "Zor": 7,
+    "Uzman": 9
+   },
+   "variants": {
+    "Kolay": 24,
+    "Orta": 26,
+    "Zor": 44,
+    "Uzman": 64
+   }
+  },
+  "20": {
+   "file": "bank-20.json",
+   "bytes": 11500,
+   "counts": {
+    "Kolay": 4,
+    "Orta": 4,
+    "Zor": 8,
+    "Uzman": 8
+   },
+   "variants": {
+    "Kolay": 30,
+    "Orta": 32,
+    "Zor": 64,
+    "Uzman": 64
+   }
+  },
+  "25": {
+   "file": "bank-25.json",
+   "bytes": 11568,
+   "counts": {
+    "Kolay": 4,
+    "Orta": 4,
+    "Zor": 4,
+    "Uzman": 4
+   },
+   "variants": {
+    "Kolay": 28,
+    "Orta": 32,
+    "Zor": 32,
+    "Uzman": 32
+   }
+  },
+  "30": {
+   "file": "bank-30.json",
+   "bytes": 15872,
+   "counts": {
+    "Kolay": 4,
+    "Orta": 4,
+    "Zor": 4,
+    "Uzman": 4
+   },
+   "variants": {
+    "Kolay": 28,
+    "Orta": 20,
+    "Zor": 22,
+    "Uzman": 32
+   }
+  },
+  "35": {
+   "file": "bank-35.json",
+   "bytes": 21845,
+   "counts": {
+    "Kolay": 4,
+    "Orta": 4,
+    "Zor": 4,
+    "Uzman": 4
+   },
+   "variants": {
+    "Kolay": 32,
+    "Orta": 28,
+    "Zor": 32,
+    "Uzman": 28
+   }
+  },
+  "40": {
+   "file": "bank-40.json",
+   "bytes": 28046,
+   "counts": {
+    "Kolay": 3,
+    "Orta": 5,
+    "Zor": 4,
+    "Uzman": 4
+   },
+   "variants": {
+    "Kolay": 22,
+    "Orta": 36,
+    "Zor": 28,
+    "Uzman": 30
+   }
+  }
+ },
+ "rejected": []
+}
