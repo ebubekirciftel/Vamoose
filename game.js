@@ -19,6 +19,8 @@ export function starsFor({ misses, sec, par, hints, tutorial }) {
 const heartSvg = (full, lost) => `<svg class="${lost ? "lost" : ""}"><use href="#i-heart${full ? "" : "-broken"}"/></svg>`;
 
 export class Game {
+  // parmak bu kadar (px) kayarsa dokunuş değil, sürükleme sayılır (3 px ve altı parmak titremesi sayılır; kontrol: 2 px titremeli dokunuş hâlâ çalışır)
+  static TAP_SLOP = 3;
   constructor(app) {
     this.app = app;
     this.wrap = $("g-wrap"); this.zoomEl = $("g-zoom"); this.svg = $("g-board");
@@ -89,8 +91,9 @@ export class Game {
     this.hud();
     if (spec.autoHint) setTimeout(() => { const f = freeArrows(this.P, this.S); if (f.length && !this.S.over) { this.hintId = f[0]; this.board.setHint(f[0], this.S); } }, 400);
   }
-  stop() { this.saveRun(); this.active = false; this.pauseClock(); }
-  fit() { if (this.board) { this.cell = this.board.fit(this.wrap); this.fitW = parseFloat(this.svg.style.width); this.fitH = parseFloat(this.svg.style.height);
+  stop() { this.saveRun(); this.active = false; this.pauseClock(); clearTimeout(this._winT); this._winT = null; }
+  fit() { if (this.board && (!this.wrap.clientWidth || !this.wrap.clientHeight)) return;   // v0.3.3: gizli ekranda sığdırma yok (0'a bölme)
+    if (this.board) { this.cell = this.board.fit(this.wrap); this.fitW = parseFloat(this.svg.style.width); this.fitH = parseFloat(this.svg.style.height);
     const pd = this.board.pad; this._br = Math.max(28, pd * 1.4) * this.fitW / (this.P.w * 100 + 2 * pd) + "px"; this._vb = true; this.applyZoom(); } }
   // en büyük yakınlaştırma: bir hücre ~46 px olana kadar (40×40'ta ~5×), küçük tahtada 3×
   maxZoom() { const c = this.cell || 20; return Math.max(3, Math.min(8, 46 / c)); }
@@ -152,6 +155,7 @@ export class Game {
     const cap = this.spec.hintCap;
     const hints = cap != null ? Math.min(store.get("save").hints, Math.max(0, cap - S.hintsUsed)) : store.get("save").hints;
     const hn = $("g-hint-n"); hn.textContent = hints; hn.classList.toggle("zero", hints <= 0);
+    $("g-hint").classList.toggle("cap-zero", cap === 0);   // v0.3.4: ipucu olmayan bölümde (çift Yılan Ustası) düğme baştan soluk
     const u = $("g-undo");
     u.hidden = !!S.noLose;                                   // günlükte geri al yok (kurallar tek yönlü: işe yaramaz)
     u.disabled = !(S.tutorial ? (!S.over && S.undoStack.length > 0) : canUndo(S));
@@ -171,6 +175,7 @@ export class Game {
     if (!this.active || !this.app.isScreen("game")) return;
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     fx.prime && fx.prime();
+    if (this.pointers.size >= 2 && this.zoomable) this._multi = true;   // v0.3.3: iki parmak görüldü -> bu dokunuş dizisi asla hamle sayılmaz
     if (this.pointers.size === 2 && this.zoomable) {
       const [a, b] = [...this.pointers.values()];
       const r = this.wrap.getBoundingClientRect();
@@ -179,12 +184,13 @@ export class Game {
     }
     if (this.pointers.size > 1) return;
     if (!this.zoomable) { e.preventDefault(); this.handleTap(e.clientX, e.clientY); return; }
-    this.gesture = { type: "maybe-tap", x: e.clientX, y: e.clientY, t: performance.now(), tx0: this.z.tx, ty0: this.z.ty };
+    this.gesture = { type: "maybe-tap", x: e.clientX, y: e.clientY, t: performance.now(), tx0: this.z.tx, ty0: this.z.ty, moved: 0 };
   }
   onMove(e) {
     if (!this.pointers.has(e.pointerId)) return;
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const g = this.gesture; if (!g) return;
+    if (g.x != null) g.moved = Math.max(g.moved || 0, Math.hypot(e.clientX - g.x, e.clientY - g.y));
     if (g.type === "pinch" && this.pointers.size >= 2) {
       const [a, b] = [...this.pointers.values()];
       const r = this.wrap.getBoundingClientRect();
@@ -205,7 +211,11 @@ export class Game {
     const g = this.gesture;
     if (this.pointers.size === 0) {
       this.gesture = null; if (this.wrap.classList.contains("gesturing")) this.gestureOff();
-      if (g && g.type === "maybe-tap" && performance.now() - g.t < 600) this.handleTap(g.x, g.y);
+      const multi = this._multi; this._multi = false;
+      // v0.3.3: sürükleme/kaydırma/yakınlaştırma asla ok dokunuşu sayılmaz.
+      // Parmak TAP_SLOP px'ten fazla kaydıysa (geri dönse bile) ya da ikinci parmak kullanıldıysa hamle yok.
+      const dragged = !!multi || (!!g && (g.moved || 0) > Game.TAP_SLOP) || (e.type === "pointercancel");
+      if (g && g.type === "maybe-tap" && !dragged && performance.now() - g.t < 600) this.handleTap(g.x, g.y);
     } else if (g && g.type === "pinch") this.gesture = { type: "after-pinch" };
   }
   // v0.3.1: kaydırma/yakınlaştırma sırasında pahalı süsler (gece gölge + parlama yolları, tahta gölgesi) kapatılır; el çekilince ~150 ms sonra geri gelir
@@ -219,6 +229,7 @@ export class Game {
   }
   applyZoom() {
     const { W, H, bw, bh, bx, by } = this.boardBox(), s = this.z.s;
+    if (!W || !H || !bw || !bh) return;   // v0.3.3: gizli/ölçüsüz kapta viewBox hesaplanmaz (0'a bölme -> Infinity)
     // kaydırma sınırı: tahtanın kenarı ekranın kenarına kadar gelir, boş zemine kaçmaz
     // mini harita açıksa sağ/alt kenara ~harita kadar pay: köşedeki yılan haritanın altından çıkarılabilsin
     const ex = this.mmT ? this.mmT.extra() : 0;
@@ -340,10 +351,34 @@ export class Game {
     fx.undo();
     this.hud();
   }
+  // v0.3.3: ipucu oku ekranda (görünür alanda) değilse görünümü ona getirir. Hamle yapmaz, yalnızca kamerayı kaydırır.
+  revealHint(id) {
+    if (!this.zoomable || id == null) return;
+    const P = this.P, a = P.arrows[id]; if (!a) return;
+    const cells = a.cells;
+    const xs = cells.map(c => c % P.w), ys = cells.map(c => Math.floor(c / P.w));
+    const fx = (Math.min(...xs) + Math.max(...xs) + 1) / 2 / P.w, fy = (Math.min(...ys) + Math.max(...ys) + 1) / 2 / P.h;
+    const { W, H, bw, bh, bx, by } = this.boardBox(), s = this.z.s;
+    // okun ekrandaki kutusu
+    const px = (x) => this.z.tx + (bx + x * bw) * s, py = (y) => this.z.ty + (by + y * bh) * s;
+    const m = 28;
+    const x0 = px(Math.min(...xs) / P.w), x1 = px((Math.max(...xs) + 1) / P.w), y0 = py(Math.min(...ys) / P.h), y1 = py((Math.max(...ys) + 1) / P.h);
+    if (x0 >= m && x1 <= W - m && y0 >= m && y1 <= H - m && s > 1.001) return;
+    if (s <= 1.001) { // sığdırılmış görünümde tahta zaten tümüyle görünür; yine de kenar kırpılması varsa ortala
+      if (x0 >= 0 && x1 <= W && y0 >= 0 && y1 <= H) return;
+    }
+    this.z.tx = W / 2 - (bx + fx * bw) * s;
+    this.z.ty = H / 2 - (by + fy * bh) * s;
+    this.applyZoom();
+  }
   doHint() {
     const S = this.S;
     if (S.over) return;
-    if (this.hintId != null && S.alive[this.hintId]) { this.board.setHint(this.hintId, S); return; }
+    if (this.hintId != null && S.alive[this.hintId]) {
+      // v0.3.3: gösterilen ipucu artık geçerli bir hamle değilse (ör. geri alma sonrası) yenisi seçilir, hak düşmez
+      if (checkExit(this.P, S, this.hintId).exits) { this.board.setHint(this.hintId, S); this.revealHint(this.hintId); return; }
+      this.hintId = null; this.board.setHint(null, S);
+    }
     const save = store.get("save");
     if (this.spec.hintCap != null && S.hintsUsed >= this.spec.hintCap) { this.toast(this.spec.hintCap ? "Bu bölümde ipucu hakkın bitti" : "Bu bölümde ipucu yok", "info", 2000); return; }
     if (save.hints <= 0) { this.toast("İpucun kalmadı · kusursuz 5 bölümde ve her günlükte +1", "info", 2400); return; }
@@ -355,6 +390,7 @@ export class Game {
     S.hintsUsed++;
     this.hintId = id;
     this.board.setHint(id, S);
+    this.revealHint(id);
     fx.hint();
     this.hud();
   }
@@ -388,6 +424,9 @@ export class Game {
       flawless: misses === 0 && !S.undos && !S.hintsUsed };
     fx.win();
     if (!this.reduce) this.board.celebrate && this.board.celebrate();
-    setTimeout(() => { this.active = false; this.app.onWin(this.spec, result); }, this.reduce ? 200 : 900);
+    // v0.3.3: kutlama sırasında oyuncu bölümden çıktıysa (geri vb.) sonuç ekranı artık açılmaz; yoksa çıkılan yerin üstüne sonuç ekranı gelirdi
+    const spec = this.spec;
+    clearTimeout(this._winT);
+    this._winT = setTimeout(() => { this._winT = null; if (!this.active || this.spec !== spec || !this.app.isScreen("game")) return; this.active = false; this.app.onWin(spec, result); }, this.reduce ? 200 : 900);
   }
 }

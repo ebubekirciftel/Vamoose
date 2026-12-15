@@ -653,14 +653,14 @@ html[data-theme="night"] #g-board { box-shadow: 0 10px 26px -12px rgba(6, 6, 8, 
 .size-chip.on { border-color: var(--brand); color: var(--brand); }
 .cr-hint { font-size: 12.5px; line-height: 1.3; color: var(--text-2); padding: 2px 4px 0; text-align: center; min-height: 18px; }
 .cr-hint.warn { color: var(--brand); }
-.cr-ctl { position: absolute; left: 6px; right: 6px; top: 6px; z-index: 3; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; }
+.cr-ctl { position: relative; margin: 6px 0 0; z-index: 3; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; }
 .cr-ctl[hidden] { display: none; }
 .cr-modes, .cr-zoom { display: flex; gap: 2px; padding: 3px; border-radius: 14px; background: rgba(5, 9, 22, .74); box-shadow: 0 0 0 1px rgba(255, 255, 255, .12), 0 6px 16px -6px rgba(0, 0, 0, .8); pointer-events: auto; }
 .cr-modes button, .cr-zoom button { height: 40px; min-width: 40px; padding: 0 10px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 13px; font-weight: 800; color: #dfe6ff; }
 .cr-modes button svg, .cr-zoom button svg { width: 20px; height: 20px; }
 .cr-modes button.on { background: var(--brand); color: var(--brand-ink); }
 .cr-zoom button { padding: 0; width: 40px; }
-.cr-zoom { flex-direction: column; }
+.cr-zoom { flex-direction: row; }
 .board-wrap.move-mode { cursor: grab; }
 #cr-board.big { filter: none; }
 html[data-theme="night"] .cr-modes, html[data-theme="night"] .cr-zoom { background: rgba(20, 21, 25, .86); box-shadow: 0 0 0 1px rgba(255, 255, 255, .07); }
@@ -746,7 +746,7 @@ html[data-theme="siyah"] .bubble { background: #16352c; color: #d6e3dc; }
 html[data-theme="siyah"] .lvl { color: var(--text); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); }
 html[data-theme="siyah"] .lvl.next { box-shadow: inset 0 0 0 2px #c2b086; }
 html[data-theme="siyah"] .lvl.locked { box-shadow: inset 0 0 0 1px #1c1c1f; color: #6f6d68; }
-html[data-theme="siyah"] .minimap { background: rgba(0, 0, 0, .86); box-shadow: 0 0 0 1px #141416; }
+html[data-theme="siyah"] .minimap { background: rgba(0, 0, 0, .86); box-shadow: 0 0 0 1.5px #6f6c66; }   /* v0.3.3: çerçeve siyah zeminde görünsün */
 html[data-theme="siyah"] .update-toast { background: #121214; color: var(--text); }
 html[data-theme="siyah"] svg [fill="#fff"], html[data-theme="siyah"] svg [fill="#ffffff"] { fill: #c9c5bc; }
 html[data-theme="siyah"] svg [stroke="#fff"] { stroke: #c9c5bc; }
@@ -799,3 +799,6 @@ html[data-theme="siyah"] .mm-toggle { background: rgba(0, 0, 0, .9); color: #d9d
 /* açıkken: kapatma düğmesi haritanın SOLUNDA, alt hizalı -> harita eski yerinde (sağ alt köşe) kalır */
 .mm-dock.open { flex-direction: row; align-items: flex-end; }
 .mm-dock.open .mm-toggle { order: -1; }
+
+/* v0.3.4: ipucu hakkı 0 olan bölümde ipucu düğmesi soluk görünür; dokununca yine "Bu bölümde ipucu yok" der */
+#g-hint.cap-zero { opacity: .42; }

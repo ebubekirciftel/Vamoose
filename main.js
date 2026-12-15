@@ -296,7 +296,7 @@ class App {
     const N = ex ? EXPERT_N : BOOK_N, max = ex ? save.expertMax : save.maxLevel, P = ex ? "X" : "B";
     let stars = 0; for (let n = 1; n <= N; n++) { const r = save.records[P + n]; if (r) stars += r.stars; }
     $("book-title").textContent = ex ? EXPERT_NAME : `Kitap 1 · ${BOOK_NAME}`;
-    $("book-sub").textContent = ex ? `${Math.min(max, N)} / ${N} bölüm · ★ ${stars} / ${N * 3} · 2 can, en fazla 1 ipucu · iki parmakla yakınlaştır`
+    $("book-sub").textContent = ex ? `${Math.min(max, N)} / ${N} bölüm · ★ ${stars} / ${N * 3} · 2 can · tek bölümlerde 1 ipucu, çiftlerde ipucu yok · iki parmakla yakınlaştır`
       : `${Math.min(max, N)} / ${N} bölüm · ★ ${stars} / ${N * 3} · hatasız ve hızlı bitir, 3 yıldız al`;
     const next = max + 1;
     $("book-grid").innerHTML = Array.from({ length: N }, (_, i) => {

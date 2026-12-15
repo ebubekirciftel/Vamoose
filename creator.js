@@ -300,6 +300,9 @@ export class Creator {
   refit() {
     if (!this.board) return;
     const W = this.wrap.clientWidth, H = this.wrap.clientHeight, pd = this.board.pad;
+    // v0.3.3: ekran gizliyken (0×0) sığdırma yapılmaz; yoksa yakınlaşmış tahtada viewBox "Infinity/NaN" olur.
+    // Tekrar görünür olunca open() yeniden sığdırır.
+    if (!W || !H) return;
     const vw = this.L.w * CELL + 2 * pd, vh = this.L.h * CELL + 2 * pd;
     const k0 = Math.min(W / vw, H / vh), bw0 = vw * k0, bh0 = vh * k0;       // eski sığdırma (tam alan, ortalı)
     const rb = this.mmReserve();
@@ -324,6 +327,7 @@ export class Creator {
   }
   applyZoom() {
     const { W, H, bw, bh, bx, by } = this.boardBox(); let s = this.z.s;
+    if (!W || !H || !bw || !bh) return;   // v0.3.3: gizli/ölçüsüz kapta viewBox hesaplanmaz (0'a bölme -> Infinity)
     const ex = this.mmT ? this.mmT.extra() : 0;
     // sağ kenar payı: açıkken kapatma düğmesi haritanın solunda -> yatay kaplanan alan daha geniş
     const exX = this.mmT && this.mmT.available && this.mmT.dock.offsetWidth ? Math.max(ex, this.wrap.getBoundingClientRect().right - this.mmT.dock.getBoundingClientRect().left + 6) : ex;

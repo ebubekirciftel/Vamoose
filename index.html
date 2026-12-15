@@ -219,11 +219,12 @@
     <button class="btn" id="cr-random" style="flex:none;padding:0 14px"><svg><use href="#i-dice"/></svg>Rastgele</button>
   </div>
   <div class="cr-hint" id="cr-hint" hidden role="note"></div>
+  <!-- v0.3.3: Çiz/Gez ve yakınlaştırma düğmeleri tahtanın üstünde ayrı şeritte (tahta köşesine binmez) -->
+  <div class="cr-ctl" id="cr-ctl" hidden>
+  <div class="cr-modes" role="group" aria-label="Tek parmak ne yapsın"><button id="cr-m-draw" data-m="draw" class="on" aria-pressed="true"><svg><use href="#i-pen"/></svg>Çiz</button><button id="cr-m-move" data-m="move" aria-pressed="false"><svg><use href="#i-move"/></svg>Gez</button></div>
+  <div class="cr-zoom"><button id="cr-zin" aria-label="Yakınlaştır"><svg><use href="#i-plus"/></svg></button><button id="cr-zout" aria-label="Uzaklaştır"><svg><use href="#i-minus"/></svg></button><button id="cr-zfit" aria-label="Tüm tahtayı göster"><svg><use href="#i-fit"/></svg></button></div>
+  </div>
   <div class="board-wrap" style="margin:var(--s1) 0 var(--s2)" id="cr-wrap"><div class="zoom"><svg class="board" id="cr-board" role="img" aria-label="Düzenlenen tahta"></svg></div>
-    <div class="cr-ctl" id="cr-ctl" hidden>
-      <div class="cr-modes" role="group" aria-label="Tek parmak ne yapsın"><button id="cr-m-draw" data-m="draw" class="on" aria-pressed="true"><svg><use href="#i-pen"/></svg>Çiz</button><button id="cr-m-move" data-m="move" aria-pressed="false"><svg><use href="#i-move"/></svg>Gez</button></div>
-      <div class="cr-zoom"><button id="cr-zin" aria-label="Yakınlaştır"><svg><use href="#i-plus"/></svg></button><button id="cr-zout" aria-label="Uzaklaştır"><svg><use href="#i-minus"/></svg></button><button id="cr-zfit" aria-label="Tüm tahtayı göster"><svg><use href="#i-fit"/></svg></button></div>
-    </div>
     <canvas class="minimap" id="cr-minimap" hidden aria-label="Mini harita: dokun, o bölgeye git"></canvas>
   </div>
   <div class="status-slot"><div id="cr-status"></div><div class="toast info" id="cr-toast" role="status" hidden></div></div>
