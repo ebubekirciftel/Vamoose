@@ -802,3 +802,9 @@ html[data-theme="siyah"] .mm-toggle { background: rgba(0, 0, 0, .9); color: #d9d
 
 /* v0.3.4: ipucu hakkı 0 olan bölümde ipucu düğmesi soluk görünür; dokununca yine "Bu bölümde ipucu yok" der */
 #g-hint.cap-zero { opacity: .42; }
+
+/* v0.3.5: oyun içi Geri al kaldırıldı; İpucu + Baştan yan yana */
+.game-bar.two { grid-template-columns: repeat(2, 1fr); }
+/* v0.3.5: Yılan Ustası'nda bölümün ipucu hakkı bitince düğme kapalı görünür */
+#g-hint.used-up { cursor: default; }
+#g-hint.used-up .badge { background: var(--surface-2); color: var(--text-3); }

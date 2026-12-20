@@ -1,6 +1,6 @@
 // Yayın ayarları. Link tabanı: GitHub Pages adresi (tarayıcıda açıkken o anki adres kullanılır).
 export const CONFIG = {
-  VERSION: "0.3.2",
+  VERSION: "0.3.5",
   URL_BASE: "https://ebubekirciftel.github.io/Vamoose/",
   DAY1: Date.UTC(2027, 0, 1),        // Günlük #1 = 1 Ocak 2027 (Türkiye saati)
   // Logo sayfası listesi (sırası önemli). Bir özellik çıkınca id'sini RELEASED'a ekle (ya da satırı sil) ve YAKINDA_REV'i artır.

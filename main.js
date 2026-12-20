@@ -10,6 +10,7 @@ import { CONFIG } from "./config.js";
 import { store, codeHash } from "./store.js";
 import { Game, starsFor } from "./game.js";
 import { Creator, levelCode } from "./creator.js";
+import { loadBank, pickBoard } from "./bank.js";
 import { Board } from "./board.js";
 import { PRESETS, fmtTime, baseUrl, dailyCard, shareText, copyText, softBreak } from "./share.js";
 
@@ -24,7 +25,7 @@ const COACH = {
   1: "Bir yılana dokun: başının önü boşsa kayıp gider.",
   2: "Önü kapalı yılan çıkamaz. Önce yolunu kesen yılanı çıkar.",
   3: "Yılan yalnızca başının (gözlerinin) baktığı yöne gider.",
-  4: "Kenara bakan yılanlar önce çıkar. Sırayı dışarıdan içeriye kur.",
+  4: "Kenara bakan yılanların önü boştur, hemen çıkabilirler.",
   5: "Son öğretici bölüm. Bundan sonra her çarpma 1 can.",
   11: "Tahta büyüdü. Gerekirse iki parmakla yakınlaştır.",
 };
@@ -297,7 +298,7 @@ class App {
     let stars = 0; for (let n = 1; n <= N; n++) { const r = save.records[P + n]; if (r) stars += r.stars; }
     $("book-title").textContent = ex ? EXPERT_NAME : `Kitap 1 · ${BOOK_NAME}`;
     $("book-sub").textContent = ex ? `${Math.min(max, N)} / ${N} bölüm · ★ ${stars} / ${N * 3} · 2 can · tek bölümlerde 1 ipucu, çiftlerde ipucu yok · iki parmakla yakınlaştır`
-      : `${Math.min(max, N)} / ${N} bölüm · ★ ${stars} / ${N * 3} · hatasız ve hızlı bitir, 3 yıldız al`;
+      : `${Math.min(max, N)} / ${N} bölüm · ★ ${stars} / ${N * 3} · hatasız ve ipuçsuz bitir, 3 yıldız al`;
     const next = max + 1;
     $("book-grid").innerHTML = Array.from({ length: N }, (_, i) => {
       const n = i + 1, r = save.records[P + n];
@@ -337,8 +338,8 @@ class App {
   }
   playDaily(pn, o = {}) {
     const L = this.dailyLevel(pn);
-    const special = L.arrows.some(a => a.type === "lock") ? "Bugün kilitli ok var: aynı renk anahtar ok önce çıkmalı." : (L.floor || []).length ? "Bugün ayna var: ışını 90° çevirir." : null;
-    const coach = [special, "Günlükte can yok, kaybetmek yok: puanın hata sayın."].filter(Boolean).join(" ");
+    // v0.3.5: günlüklerde kilit/ayna yok; eski özel gün metni kaldırıldı
+    const coach = "Günlükte can yok, kaybetmek yok: puanın hata sayın.";
     const m = this.dailyMeta[pn - 1] || {};
     const wd = o.dn != null ? ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"][weekdayOf(o.dn, CONFIG.DAY1)] : "";
     this.game.start({ mode: o.dn != null ? "daily" : "daily-old", ref: "D" + pn, hash: this.dailyHash(pn), pn, dn: o.dn, practice: o.practice, noLose: true, level: L, title: o.practice ? `Günlük · ${fmtDate(o.dn)}` : `Günlük #${pn}`,
@@ -434,8 +435,8 @@ class App {
     $("c-eyebrow").textContent = spec.title;
     $("c-stars").innerHTML = starsSvg(res.stars);
     $("c-stars").setAttribute("aria-label", `3 üzerinden ${res.stars} yıldız`);
-    const par = res.par || spec.par || 0;
-    $("c-starhint").textContent = spec.tutorial ? "Öğretici bölüm: 3 yıldız" : par ? (res.stars === 3 ? "Hatasız ve hızlı: tam puan" : `3 yıldız: hatasız ve ${fmtTime(Math.round(par * 2))} altında${res.hints ? " · ipucu en fazla 2 yıldız" : ""}`) : "";
+    // v0.3.5: yıldız süreye değil hata + ipucu toplamına bakar
+    $("c-starhint").textContent = spec.tutorial ? "Öğretici bölüm: 3 yıldız" : res.stars === 3 ? "Hatasız ve ipuçsuz: 3 yıldız" : `3 yıldız: hiç hata ve ipucu yok · bu bölümde ${res.misses} hata, ${res.hints} ipucu`;
     $("c-record-wrap").hidden = !isRecord;
     const dailyish = spec.mode.startsWith("daily");
     $("c-hearts").textContent = dailyish ? res.mistakes : res.heartsSpent;
@@ -455,7 +456,7 @@ class App {
       const tn = them.name || "Arkadaşın";
       race.innerHTML = `<div class="eyebrow">Düello</div><div class="vs"><div class="who${w === 1 ? " win" : ""}"><span class="cap muted">Sen</span><b></b><span class="cap"></span></div><div class="who${w === -1 ? " win" : ""}"><span class="cap muted"></span><b></b><span class="cap"></span></div></div><div class="h2"></div>`;
       const who = race.querySelectorAll(".who");
-      const fill = (el, r) => { el.querySelector("b").textContent = `${r.misses} hata · ${fmtTime(r.sec)}`; el.querySelector("span.cap:not(.muted)").textContent = `${r.undos} geri al · ${r.hints} ipucu`; };
+      const fill = (el, r) => { el.querySelector("b").textContent = `${r.misses} hata · ${fmtTime(r.sec)}`; el.querySelector("span.cap:not(.muted)").textContent = `${r.undos ? r.undos + " geri al · " : ""}${r.hints} ipucu`; };
       fill(who[0], mine); fill(who[1], them); who[1].querySelector(".muted").textContent = tn;
       race.querySelector(".h2").textContent = w === 1 ? "Sen kazandın!" : w === -1 ? `${tn} kazandı` : "Berabere";
     }
@@ -580,12 +581,45 @@ class App {
   }
 
   // ---------- linkler ----------
+  // v0.3.5: eski 5/7/9 boyutlu Bölüm yap linkleri (ve onların düello linkleri) 12×12'ye yönlenir.
+  // Aynı eski link her zaman aynı 12×12 tahtayı açar (bankadan, link koduna göre seçilir).
+  async legacyRemap(r, hash) {
+    const ref = r.type === "race" ? r.ref : r;
+    if (!ref || ref.type !== "level" || !ref.level) return false;
+    const L = ref.level;
+    if (![5, 7, 9].includes(L.w) && ![5, 7, 9].includes(L.h)) return false;
+    let bank = null;
+    try { bank = await loadBank(12); } catch { bank = null; }
+    const code = hash.replace(/^#R=/, "").replace(/^L=/, "");
+    let seed = 2166136261;
+    for (let i = 0; i < code.length; i++) seed = Math.imul(seed ^ code.charCodeAt(i), 16777619) >>> 0;
+    const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    const pick = bank ? pickBoard(bank, "Kolay", rnd, 12) : null;
+    if (!pick || !pick.level) {
+      this.show("home");
+      this.openCreator();
+      this.toast("Bu eski küçük boyutlu link artık 12×12 olarak açılıyor. Bölüm bankası yüklenemedi, bağlantını kontrol et.", 4200);
+      return true;
+    }
+    const nl = { ...pick.level, meta: { ...(pick.level.meta || {}), title: L.meta && L.meta.title ? L.meta.title : "" } };
+    const target = { ok: true, type: "level", kind: "normal", level: nl };
+    this.show("home");
+    try { if (!this.openChallenge(target, r.type === "race" ? r.result : null)) this.linkError("format"); } catch { this.linkError("format"); }
+    this.toast("Eski " + L.w + "×" + L.h + " boyutlu bölüm: artık 12×12 tahta açılıyor", 3600);
+    return true;
+  }
   openHash() {
     const h = location.hash;
     if (!h || h.length < 3) return false;
     history.replaceState(null, "", location.pathname + location.search);
     const r = decodeLink(h);
     if (!r.ok) return this.linkError(r.err);
+    const lref = r.type === "race" ? r.ref : r;
+    if (lref && lref.type === "level" && lref.level && ([5, 7, 9].includes(lref.level.w) || [5, 7, 9].includes(lref.level.h))) {
+      this.show("home");
+      this.legacyRemap(r, h);
+      return true;
+    }
     if (r.type === "endless") { this.show("home"); this.toast("Sonsuz mod bir sonraki sürümde geliyor"); return true; }
     store.update("stats", s => { s.challengesOpened++; });
     let target = r, race = null;
@@ -642,7 +676,7 @@ class App {
     res.innerHTML = (race ? `<div class="eyebrow"></div><div class="row"><b></b></div>` : "") + `<div class="row cap" id="ch-verify" style="gap:6px;color:var(--text-2)">Çözücü kontrol ediyor</div>`;
     if (race) {
       res.querySelector(".eyebrow").textContent = "Gönderenin sonucu";
-      res.querySelector("b").textContent = `${race.misses} hata · ${race.undos} geri al · ${race.hints} ipucu · ${fmtTime(race.sec)}`;
+      res.querySelector("b").textContent = `${race.misses} hata · ${race.undos ? race.undos + " geri al · " : ""}${race.hints} ipucu · ${fmtTime(race.sec)}`;
     }
     const btn = $("ch-start");
     btn.disabled = false; btn.textContent = t.type === "daily" ? "Başla · can yok, hatalar sayılır" : `Başla · ${t.type === "book" && t.num <= 5 ? "öğretici" : (t.type === "expert" ? 2 : t.type === "book" ? 3 : heartsFor(L)) + " canın var"}`;

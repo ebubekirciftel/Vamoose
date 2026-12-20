@@ -7,14 +7,13 @@ import { setupMinimapToggle } from "./minimap-toggle.js";
 import { fmtTime } from "./share.js";
 
 const $ = (id) => document.getElementById(id);
-// v0.3.0 yıldız: süre + hata. par = çözücünün insan süresi tahmini (sn). Öğretici hep 3.
-// 3★ hatasız ve süre <= 2×par · 2★ en fazla 1 hata ve süre <= 4×par (ya da hatasız) · 1★ bitirdin. İpucu kullanınca en fazla 2★.
-export function starsFor({ misses, sec, par, hints, tutorial }) {
+// v0.3.5 yıldız: süre değil, hata + ipucu. Öğretici hep 3.
+// 3★ hata yok ve ipucu yok · 2★ hata + ipucu toplamı 1 · 1★ hata + ipucu toplamı 2 ya da daha çok.
+// Eski kayıtlı yıldızlar yeniden hesaplanmaz; kayıtta olduğu gibi kalır.
+export function starsFor({ misses, hints, tutorial }) {
   if (tutorial) return 3;
-  const p = par > 0 ? par : 60;
-  let st = misses === 0 && sec <= p * 2 ? 3 : (misses <= 1 && sec <= p * 4) || misses === 0 ? 2 : 1;
-  if (hints) st = Math.min(st, 2);
-  return st;
+  const k = (misses || 0) + (hints || 0);
+  return k === 0 ? 3 : k === 1 ? 2 : 1;
 }
 const heartSvg = (full, lost) => `<svg class="${lost ? "lost" : ""}"><use href="#i-heart${full ? "" : "-broken"}"/></svg>`;
 
@@ -155,11 +154,15 @@ export class Game {
     const cap = this.spec.hintCap;
     const hints = cap != null ? Math.min(store.get("save").hints, Math.max(0, cap - S.hintsUsed)) : store.get("save").hints;
     const hn = $("g-hint-n"); hn.textContent = hints; hn.classList.toggle("zero", hints <= 0);
-    $("g-hint").classList.toggle("cap-zero", cap === 0);   // v0.3.4: ipucu olmayan bölümde (çift Yılan Ustası) düğme baştan soluk
+    // v0.3.4: ipucu olmayan bölümde (çift Yılan Ustası) düğme baştan soluk.
+    // v0.3.5: bölümün ipucu hakkı kullanıldıysa (tek Yılan Ustası bölümünde 1 ipucu) düğme soluklaşır ve kapalı görünür.
+    const usedUp = cap != null && cap > 0 && S.hintsUsed >= cap;
+    $("g-hint").classList.toggle("cap-zero", cap === 0 || usedUp);
+    $("g-hint").classList.toggle("used-up", usedUp);
+    $("g-hint").setAttribute("aria-disabled", String(cap === 0 || usedUp));
     const u = $("g-undo");
-    u.hidden = !!S.noLose;                                   // günlükte geri al yok (kurallar tek yönlü: işe yaramaz)
-    u.disabled = !(S.tutorial ? (!S.over && S.undoStack.length > 0) : canUndo(S));
-    $("g-undo-cost").textContent = S.tutorial ? "ücretsiz" : "1 can";
+    u.hidden = true;                                         // v0.3.5: oyun içi Geri al kaldırıldı (Bölüm yap editöründeki geri al duruyor)
+    $("s-game").querySelector(".game-bar").classList.toggle("two", !S.noLose);
     $("g-restart").hidden = !!S.noLose;                      // günlükte baştan da yok: hata sayısı silinmesin
     $("s-game").querySelector(".game-bar").classList.toggle("one", !!S.noLose);
     this.tick();
@@ -330,11 +333,12 @@ export class Game {
     this._mt = setTimeout(() => { if (this.active) this.board.clearMarks(this.S); }, 1400);
     if (r.lose) {
       fx.lose();
-      this.app.onLose && this.app.onLose(this.spec, { log: this.log.slice() });
       this.pauseClock(); this.paused = false;
       store.remove("run");
       // tahta, kayıp sayfası açılana kadar olduğu gibi kalır; "Tekrar dene" basılınca sıfırlanır
-      setTimeout(() => { if (this.active) { $("g-nohearts").hidden = false; this.app.syncTrap && this.app.syncTrap(); } }, this.reduce ? 150 : 600);
+      // v0.3.5: kayıp sayfası, kayıp kaydı (onLose) hata verse bile açılır; önce sayfa zamanlanır, kayıt ayrıca korunur
+      setTimeout(() => { if (this.active && this.S.over === "lose") { $("g-nohearts").hidden = false; this.app.syncTrap && this.app.syncTrap(); } }, this.reduce ? 150 : 600);
+      try { this.app.onLose && this.app.onLose(this.spec, { log: this.log.slice() }); } catch (e) { console.warn("kayıp kaydı yazılamadı", e); }
     }
   }
 
@@ -374,14 +378,17 @@ export class Game {
   doHint() {
     const S = this.S;
     if (S.over) return;
+    const save = store.get("save");
+    // v0.3.5: hak bittiyse uyarı her zaman gösterilir. Önceden bu denetim aşağıdaki "gösterilen ipucu hâlâ tahtada"
+    // dalından SONRA geliyordu: ipucu alan yılan (oyuncu başka yılanları çıkarsa da) tahtada durdukça düğmeye
+    // basmak yalnızca aynı ipucunu yeniden gösteriyor, "hakkın bitti" / "ipucun kalmadı" uyarısı hiç çıkmıyordu.
+    if (this.spec.hintCap != null && S.hintsUsed >= this.spec.hintCap) { this.toast(this.spec.hintCap ? "Bu bölümde ipucu hakkın bitti" : "Bu bölümde ipucu yok", "info", 2000); return; }
+    if (save.hints <= 0) { this.toast("İpucun kalmadı · kusursuz 5 bölümde ve her günlükte +1", "info", 2400); return; }
     if (this.hintId != null && S.alive[this.hintId]) {
-      // v0.3.3: gösterilen ipucu artık geçerli bir hamle değilse (ör. geri alma sonrası) yenisi seçilir, hak düşmez
+      // v0.3.3: gösterilen ipucu artık geçerli bir hamle değilse yenisi seçilir, hak düşmez
       if (checkExit(this.P, S, this.hintId).exits) { this.board.setHint(this.hintId, S); this.revealHint(this.hintId); return; }
       this.hintId = null; this.board.setHint(null, S);
     }
-    const save = store.get("save");
-    if (this.spec.hintCap != null && S.hintsUsed >= this.spec.hintCap) { this.toast(this.spec.hintCap ? "Bu bölümde ipucu hakkın bitti" : "Bu bölümde ipucu yok", "info", 2000); return; }
-    if (save.hints <= 0) { this.toast("İpucun kalmadı · kusursuz 5 bölümde ve her günlükte +1", "info", 2400); return; }
     const free = freeArrows(this.P, S);
     if (!free.length) return;
     const keyFirst = free.find(i => this.P.arrows[i].keyColor != null);
@@ -419,7 +426,7 @@ export class Game {
     const misses = this.log.filter(k => k === "R").length;
     const M = this.maxHearts;
     const spent = S.tutorial || S.noLose ? 0 : M - S.hearts;
-    const stars = starsFor({ misses, sec, par: this.spec.par, hints: S.hintsUsed, tutorial: S.tutorial });
+    const stars = starsFor({ misses, hints: S.hintsUsed, tutorial: S.tutorial });
     const result = { par: this.spec.par || 0, heartsSpent: spent, hearts: S.hearts, maxHearts: M, mistakes: misses, moves: S.taps, sec, hints: S.hintsUsed, undos: S.undos, misses, stars, log: this.log.slice(),
       flawless: misses === 0 && !S.undos && !S.hintsUsed };
     fx.win();

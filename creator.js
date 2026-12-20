@@ -71,7 +71,8 @@ export class Creator {
     const d = level || store.get("draft");
     this.L = d && d.w ? d : { v: 1, w: 12, h: 12, arrows: [], floor: [], art: null, meta: { title: "", author: "", gen: 0 } };
     // eski kayıtlı taslak 5/7/9 (ya da listede olmayan boyut): güvenle 12×12 boş tahtaya düş
-    if (!level && !(this.L.w === this.L.h && SIZES.includes(this.L.w))) this.L = { v: 1, w: 12, h: 12, arrows: [], floor: [], art: null, meta: { title: "", author: "", gen: 0 } };
+    // v0.3.5: düzenlemek için açılan eski 5/7/9 bölüm de 12×12 boş tahtaya düşer (Bölüm yap artık bu boyutları tanımıyor)
+    if (!(this.L.w === this.L.h && SIZES.includes(this.L.w))) this.L = { v: 1, w: 12, h: 12, arrows: [], floor: [], art: null, meta: { title: "", author: "", gen: 0 } };
     this.hist = []; this.redo = []; this.mode = "draw"; this._zw = null;
     this.st = store.get("settings");
     this.changed(true);
