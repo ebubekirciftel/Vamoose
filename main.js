@@ -17,8 +17,14 @@ import { PRESETS, fmtTime, baseUrl, dailyCard, shareText, copyText, softBreak } 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const BOOK_N = 100;        // Kitap 1 "İlk Kıvrım"
+const DUGUM_N = 30;        // Kitap 2 "Düğüm" (Kapı + Düşen Taş)
 const EXPERT_N = 100;      // "Yılan Ustası" (İlk Kıvrım bitince açılır, devamı değil)
-const BOOK_NAME = "İlk Kıvrım", EXPERT_NAME = "Yılan Ustası";
+const BOOK_NAME = "İlk Kıvrım", DUGUM_NAME = "Düğüm", EXPERT_NAME = "Yılan Ustası";
+const DUGUM_COACH = {
+  1: "Şalterden geçen yılan kapıyı açıp kapatır. Öğreticide ilk çıkmaz ücretsiz geri alınır.",
+  11: "Alttaki destek çıkınca taş aşağı düşer. Taşa basılı tut, nereye düşeceğini gör. İlk çıkmaz ücretsiz.",
+  21: "Kapalı kapı taşı tutar; kapı açılınca üstündeki taş aşağı düşer.",
+};
 // Logo sayfasındaki liste config.js'te (YAKINDA). Liste değişince YAKINDA_REV artar, logoda nokta + ışık yeniden görünür.
 const YAKINDA_REV = CONFIG.YAKINDA_REV;
 const COACH = {
@@ -65,7 +71,7 @@ class App {
     this._mq.addEventListener ? this._mq.addEventListener("change", onMq) : this._mq.addListener(onMq);
     document.addEventListener("click", (e) => {
       const b = e.target.closest("[data-act]"); if (!b) return;
-      if (b.id === "home-continue") e.stopPropagation();
+      if (b.id === "home-continue" || b.id === "home-dugum-continue") e.stopPropagation();
       this.act(b.dataset.act, b);
     });
     $("ds-seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) this.renderDailyShare(+b.dataset.cb === 1); });
@@ -83,12 +89,13 @@ class App {
   async init() {
     try {
       const get = (u) => fetch(u).then(r => { if (!r.ok) throw new Error(u + " " + r.status); return r.json(); });
-      const [lv, dl] = await Promise.all([get("levels.json"), get("dailies.json")]);
+      const [lv, dl, dg] = await Promise.all([get("levels.json"), get("dailies.json"), get("dugum.json")]);
       if (!lv || !Array.isArray(lv.levels) || !lv.levels.length || !dl || !Array.isArray(dl.dailies) || !dl.dailies.length) throw new Error("data");
       this.levelMeta = lv.levels;
       this.levelCodes = lv.levels.map(l => l.code);
       this.dailyMeta = dl.dailies;
       this.dailyCodes = dl.dailies.map(d => d.code);
+      this.dugumLevels = (dg && Array.isArray(dg.levels)) ? dg.levels : [];
       this._get = get;
     } catch (e) {
       // ağ yok ve önbellek de yoksa: boş ana sayfa yerine açık bir hata + yeniden dene
@@ -161,13 +168,14 @@ class App {
     return this.screen === "game" && g.active && g.S && !g.S.over && g.spec.mode !== "test" && (g.S.taps > 0 || g.log.length > 0);
   }
   parentScreen() {
-    if (this.screen === "game") { const m = this.game.spec && this.game.spec.mode; return m === "test" ? "creator" : m === "book" ? "book" : m === "expert" ? "expert" : "home"; }
+    if (this.screen === "game") { const m = this.game.spec && this.game.spec.mode; return m === "test" ? "creator" : m === "book" ? "book" : m === "dugum" ? "dugum" : m === "expert" ? "expert" : "home"; }
     return "home";
   }
   goParent() {
     const p = this.parentScreen();
     if (p === "creator") this.openCreator();
     else if (p === "book") { this.renderBook("book"); this.show("book"); }
+    else if (p === "dugum") { this.renderBook("dugum"); this.show("book"); }
     else if (p === "expert") { this.renderBook("expert"); this.show("book"); }
     else this.show("home");
   }
@@ -190,6 +198,8 @@ class App {
       case "home": this.show("home"); break;
       case "settings": this.openSettings(); break;
       case "book": this.renderBook("book"); this.show("book"); break;
+      case "dugum": this.renderBook("dugum"); this.show("book"); break;
+      case "continue-dugum": this.playDugum(Math.min(DUGUM_N, (store.get("save").dugumMax || 0) + 1)); break;
       case "expert": this.openExpert(); break;
       case "continue": this.playBook(Math.min(BOOK_N, store.get("save").maxLevel + 1)); break;
       case "daily": this.openDaily(); break;
@@ -257,6 +267,18 @@ class App {
     const g = Math.ceil(next / 10), side = this.bookLevel(next) ? this.bookLevel(next).w : 14;
     $("home-book-note").textContent = done ? "Yılan Ustası açıldı" : next <= 5 ? "Öğretici: can gitmez" : `${g}. grup · ${side}×${side} tahta${g >= 9 ? " · en zorlar" : ""}`;
     $("home-continue").textContent = done ? "Tekrar" : save.maxLevel ? "Devam" : "Başla";
+    const dMax = Math.min(save.dugumMax || 0, DUGUM_N), dDone = dMax >= DUGUM_N, dNext = Math.min(DUGUM_N, dMax + 1);
+    const dCountEl = $("home-dugum-count");
+    if (dCountEl) {
+      dCountEl.textContent = dMax;
+      $("home-dugum-of").textContent = `/ ${DUGUM_N}`;
+      $("home-dugum-title").textContent = dDone ? `${DUGUM_NAME} bitti` : `Bölüm ${dNext}`;
+      const dRing = $("home-dugum-ring");
+      dRing.style.strokeDasharray = `${C}`; dRing.style.strokeDashoffset = `${C * (1 - dMax / DUGUM_N)}`;
+      const dLv = this.dugumLevels && this.dugumLevels[dNext - 1];
+      $("home-dugum-note").textContent = dDone ? "30 bölüm tamamlandı" : dLv ? `${dLv.group} · ${dLv.w}×${dLv.h} tahta${dLv.tutorial ? " · öğretici" : ""}` : "Kapı ve Düşen Taş · 30 bölüm";
+      $("home-dugum-continue").textContent = dDone ? "Tekrar" : dMax ? "Devam" : "Başla";
+    }
     const { dn, pn, practice } = this.today();
     const streak = this.streakNow();
     $("home-streak").querySelector("span").textContent = streak;
@@ -293,22 +315,47 @@ class App {
   starRow(st) { return `<span class="st" aria-hidden="true">${"★".repeat(st)}<i>${"★".repeat(3 - st)}</i></span>`; }
   renderBook(mode = this.bookMode || "book") {
     this.bookMode = mode;
-    const save = store.get("save"), ex = mode === "expert";
-    const N = ex ? EXPERT_N : BOOK_N, max = ex ? save.expertMax : save.maxLevel, P = ex ? "X" : "B";
+    const save = store.get("save"), ex = mode === "expert", dg = mode === "dugum";
+    const N = dg ? DUGUM_N : ex ? EXPERT_N : BOOK_N;
+    const max = dg ? (save.dugumMax || 0) : ex ? save.expertMax : save.maxLevel;
+    const P = dg ? "K2_" : ex ? "X" : "B";
     let stars = 0; for (let n = 1; n <= N; n++) { const r = save.records[P + n]; if (r) stars += r.stars; }
-    $("book-title").textContent = ex ? EXPERT_NAME : `Kitap 1 · ${BOOK_NAME}`;
-    $("book-sub").textContent = ex ? `${Math.min(max, N)} / ${N} bölüm · ★ ${stars} / ${N * 3} · 2 can · tek bölümlerde 1 ipucu, çiftlerde ipucu yok · iki parmakla yakınlaştır`
+    $("book-title").textContent = dg ? `Kitap 2 · ${DUGUM_NAME}` : ex ? EXPERT_NAME : `Kitap 1 · ${BOOK_NAME}`;
+    $("book-sub").textContent = dg
+      ? `${Math.min(max, N)} / ${N} bölüm · ★ ${stars} / ${N * 3} · Kapı ve Düşen Taş · çıkmazda Çıkmazdan dön`
+      : ex ? `${Math.min(max, N)} / ${N} bölüm · ★ ${stars} / ${N * 3} · 2 can · tek bölümlerde 1 ipucu, çiftlerde ipucu yok · iki parmakla yakınlaştır`
       : `${Math.min(max, N)} / ${N} bölüm · ★ ${stars} / ${N * 3} · hatasız ve ipuçsuz bitir, 3 yıldız al`;
     const next = max + 1;
     $("book-grid").innerHTML = Array.from({ length: N }, (_, i) => {
       const n = i + 1, r = save.records[P + n];
       const locked = n > next;
-      const skipped = !ex && !r && (save.skipped || []).includes(n);
+      const skipped = !ex && !dg && !r && (save.skipped || []).includes(n);
       const side = ex ? (this.expertMeta[i] ? `${this.expertMeta[i].w}×${this.expertMeta[i].h}` : "") : "";
-      const tag = skipped ? "atlandı" : ex ? (n === 1 || n % 10 === 1 || n === N ? side : "") : n <= 5 ? "öğretici" : n % 10 === 1 ? `${this.levelMeta[i].w}×${this.levelMeta[i].w}` : n === BOOK_N ? "final" : "";
+      const dlv = dg && this.dugumLevels ? this.dugumLevels[i] : null;
+      const tag = dg
+        ? (dlv && dlv.tutorial ? "öğretici" : n === 1 ? "Kapı" : n === 11 ? "Taş" : n === 21 ? "Karma" : n === DUGUM_N ? "final" : dlv ? `${dlv.w}×${dlv.h}` : "")
+        : skipped ? "atlandı" : ex ? (n === 1 || n % 10 === 1 || n === N ? side : "") : n <= 5 ? "öğretici" : n % 10 === 1 ? `${this.levelMeta[i].w}×${this.levelMeta[i].w}` : n === BOOK_N ? "final" : "";
       return `<button class="lvl${n === next ? " next" : ""}${locked ? " locked" : ""}" data-n="${n}" ${locked ? "disabled aria-disabled=true" : ""} aria-label="Bölüm ${n}${r ? ", " + r.stars + " yıldız" : ""}">${n}${r ? this.starRow(r.stars) : ""}${tag && !r ? `<span class="tag">${tag}</span>` : ""}</button>`;
     }).join("");
-    $("book-grid").onclick = (e) => { const b = e.target.closest(".lvl"); if (b && !b.disabled) (ex ? this.playExpert(+b.dataset.n) : this.playBook(+b.dataset.n)); };
+    $("book-grid").onclick = (e) => { const b = e.target.closest(".lvl"); if (b && !b.disabled) (dg ? this.playDugum(+b.dataset.n) : ex ? this.playExpert(+b.dataset.n) : this.playBook(+b.dataset.n)); };
+  }
+  playDugum(n, extra = {}) {
+    const dlv = this.dugumLevels && this.dugumLevels[n - 1];
+    if (!dlv) { this.toast("Düğüm bölümü yüklenemedi"); return; }
+    const boardLevel = {
+      v: 1, w: dlv.w, h: dlv.h,
+      arrows: dlv.snakes.map((s, id) => ({ id, cells: s.cells, dir: s.dir, type: "normal", color: s.color ?? (id % 6), keyColor: null, lc: null })),
+      floor: [],
+      dugum: { channels: dlv.channels, rocks: dlv.rocks },
+      meta: { title: `Düğüm ${n}`, author: "", gen: 4 }
+    };
+    this.game.start({
+      mode: "dugum", ref: "K2_" + n, hash: "k2_" + n, n,
+      level: boardLevel, dugumLevel: dlv,
+      title: `Düğüm ${n}`, sub: `${DUGUM_NAME} · ${dlv.group} · ${dlv.w}×${dlv.h}`,
+      par: 0, hearts: 3, tutorial: !!dlv.tutorial, coach: DUGUM_COACH[n] || null, ...extra
+    });
+    this.show("game");
   }
   playBook(n, extra = {}) {
     const L = this.bookLevel(n), m = this.levelMeta[n - 1] || {};
@@ -389,7 +436,7 @@ class App {
     this.levelStat(this.statKey(spec), x => { x.l++; x.h += this.game.maxHearts; x.hi += this.game.S.hintsUsed; x.u += this.game.S.undos; });
     void log;
   }
-  statKey(spec) { return spec.mode === "book" ? "B" + spec.n : spec.mode === "expert" ? "X" + spec.n : spec.mode.startsWith("daily") ? "D" + spec.pn : spec.mode === "test" ? "T" : "L"; }
+  statKey(spec) { return spec.mode === "book" ? "B" + spec.n : spec.mode === "dugum" ? "K2_" + spec.n : spec.mode === "expert" ? "X" + spec.n : spec.mode.startsWith("daily") ? "D" + spec.pn : spec.mode === "test" ? "T" : "L"; }
   onWin(spec, res) {
     let prev = null, isRecord = false;
     if (spec.mode === "test") { this.openCreator(); this.creator.toast("Çözdün! Şimdi paylaşabilirsin."); return; }
@@ -410,7 +457,7 @@ class App {
       if (bonus) { store.update("save", s => { s.hints += bonus; }); this.toast(`Günlük tamam: +${bonus} ipucu`); }
       if (!spec.race) { this.renderDailyShare(store.get("settings").colorblind); this.show("daily-share"); return; }
     }
-    const recKey = spec.mode === "book" ? "B" + spec.n : spec.mode === "expert" ? "X" + spec.n : spec.mode.startsWith("daily") ? "D" + spec.pn : "L" + codeHash(spec.code || "");
+    const recKey = spec.mode === "book" ? "B" + spec.n : spec.mode === "dugum" ? "K2_" + spec.n : spec.mode === "expert" ? "X" + spec.n : spec.mode.startsWith("daily") ? "D" + spec.pn : "L" + codeHash(spec.code || "");
     const oldKey = spec.code ? "L" + spec.code.slice(0, 24) : null;           // v0.2.1 anahtarı (göç)
     store.update("save", s => {
       prev = s.records[recKey] || (oldKey && s.records[oldKey]) || null;
@@ -418,6 +465,7 @@ class App {
       if (better(res, prev)) { s.records[recKey] = { stars: Math.max(res.stars, prev ? prev.stars : 0), heartsSpent: res.heartsSpent, moves: res.moves, sec: res.sec, last }; isRecord = !!prev; }
       else s.records[recKey] = { ...prev, stars: Math.max(prev.stars, res.stars), last };
       if (oldKey && oldKey !== recKey) delete s.records[oldKey];
+      if (spec.mode === "dugum" && spec.n <= (s.dugumMax || 0) + 1) s.dugumMax = Math.max(s.dugumMax || 0, spec.n);
       if (spec.mode === "expert" && spec.n <= s.expertMax + 1) s.expertMax = Math.max(s.expertMax, spec.n);
       if (spec.mode === "book") {
         if (spec.n <= s.maxLevel + 1) s.maxLevel = Math.max(s.maxLevel, spec.n);
@@ -430,7 +478,7 @@ class App {
     this.renderComplete(spec, res, prev, isRecord);
     this.show("complete");
   }
-  refOf(spec) { return spec.mode === "book" ? "B=" + spec.n : spec.mode === "expert" ? "X=" + spec.n : spec.mode.startsWith("daily") ? "D=" + spec.pn : "L=" + spec.code; }
+  refOf(spec) { return spec.mode === "book" ? "B=" + spec.n : spec.mode === "dugum" ? "K2=" + spec.n : spec.mode === "expert" ? "X=" + spec.n : spec.mode.startsWith("daily") ? "D=" + spec.pn : "L=" + spec.code; }
   renderComplete(spec, res, prev, isRecord) {
     $("c-eyebrow").textContent = spec.title;
     $("c-stars").innerHTML = starsSvg(res.stars);
@@ -462,7 +510,7 @@ class App {
     }
     let sel = 0;
     const line2 = () => {
-      const what = spec.mode === "book" ? `Bölüm ${spec.n}` : spec.mode === "expert" ? `Yılan Ustası ${spec.n}` : spec.mode.startsWith("daily") ? `Günlük #${spec.pn}` : (spec.level.meta.title ? `“${spec.level.meta.title}”` : `${spec.level.arrows.length} ok`);
+      const what = spec.mode === "book" ? `Bölüm ${spec.n}` : spec.mode === "dugum" ? `Düğüm ${spec.n}` : spec.mode === "expert" ? `Yılan Ustası ${spec.n}` : spec.mode.startsWith("daily") ? `Günlük #${spec.pn}` : (spec.level.meta.title ? `“${spec.level.meta.title}”` : `${spec.level.arrows.length} ok`);
       return `Vamoose · ${what} · ben: ${res.mistakes ? res.mistakes + " hata" : "hatasız"}, ${fmtTime(res.sec)}`;
     };
     const card = () => `${PRESETS[sel]}\n${line2()}\n${link}`;
@@ -473,10 +521,10 @@ class App {
     $("c-share").innerHTML = `<svg><use href="#i-share"/></svg>${spec.race ? "Düello at" : "Meydan oku"}`;
     $("c-share").onclick = () => this.share(card());
     const nx = $("c-next");
-    const hasNext = (spec.mode === "book" && spec.n < BOOK_N) || (spec.mode === "expert" && spec.n < EXPERT_N);
+    const hasNext = (spec.mode === "book" && spec.n < BOOK_N) || (spec.mode === "dugum" && spec.n < DUGUM_N) || (spec.mode === "expert" && spec.n < EXPERT_N);
     const bookDone = spec.mode === "book" && spec.n === BOOK_N;
     nx.hidden = !hasNext && !bookDone;
-    if (hasNext) { nx.innerHTML = `Sonraki bölüm<svg><use href="#i-next"/></svg>`; nx.onclick = () => spec.mode === "expert" ? this.playExpert(spec.n + 1) : this.playBook(spec.n + 1); }
+    if (hasNext) { nx.innerHTML = `Sonraki bölüm<svg><use href="#i-next"/></svg>`; nx.onclick = () => spec.mode === "dugum" ? this.playDugum(spec.n + 1) : spec.mode === "expert" ? this.playExpert(spec.n + 1) : this.playBook(spec.n + 1); }
     else if (bookDone) { nx.innerHTML = `Yılan Ustası açıldı<svg><use href="#i-next"/></svg>`; nx.onclick = () => this.openExpert(); }
     $("c-home").onclick = () => this.show("home");
   }

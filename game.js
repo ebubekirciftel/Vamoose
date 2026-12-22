@@ -1,5 +1,6 @@
 // Oyun ekranı denetleyicisi: dokunma, animasyon, can/ipucu/geri al, süre, yakınlaştırma, mini harita (v0.3.0).
 import { prepare, newState, tap, undo, canUndo, restart, checkExit, freeArrows, heartsFor } from "./rules.js";
+import { prepareDugum, cloneState as dClone, checkExit as dCheckExit, applyMove as dApplyMove, detectStructuralDeadlock as dDeadlock, suggestHint as dSuggestHint, previewRockDrop } from "./dugum-engine.js";
 import { Board } from "./board.js";
 import { fx } from "./fx.js";
 import { store } from "./store.js";
@@ -29,13 +30,14 @@ export class Game {
     this.wrap.addEventListener("pointerdown", (e) => { if (e.target === this.wrap || e.target === this.zoomEl) this.onDown(e); });
     window.addEventListener("pointermove", (e) => this.onMove(e), { passive: true });
     window.addEventListener("pointerup", (e) => this.onUp(e));
-    window.addEventListener("pointercancel", (e) => { this.pointers.delete(e.pointerId); if (!this.pointers.size) this.gesture = null; });
+    window.addEventListener("pointercancel", (e) => { this.endRockHold(); this.pointers.delete(e.pointerId); if (!this.pointers.size) this.gesture = null; });
     this.mmT = setupMinimapToggle($("g-minimap"), () => { if (this.active && this.P) this.applyZoom(); });
     const mm = $("g-minimap");
     mm.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); this._mmDrag = true; this.minimapJump(e); });
     mm.addEventListener("pointermove", (e) => { if (this._mmDrag) this.minimapJump(e); });
     window.addEventListener("pointerup", () => { this._mmDrag = false; });
     $("g-undo").onclick = () => this.doUndo();
+    $("g-deadlock").onclick = () => this.doDeadlockRevert();
     $("g-hint").onclick = () => this.doHint();
     $("g-restart").onclick = () => this.doRestart(false);
     $("nh-retry").onclick = () => { this.doRestart(true); $("g-nohearts").hidden = true; };
@@ -52,9 +54,17 @@ export class Game {
   start(spec) {
     this.spec = spec;
     this.active = true;
+    this.isDugum = spec.mode === "dugum";
+    this.D = this.isDugum ? prepareDugum(spec.dugumLevel) : null;
+    this.DS = this.isDugum ? dClone(this.D.init) : null;
+    this.dugumUndoStack = [];
+    this.dugumDeadlock = null;
+    this.dugumTutFreeUsed = false;
+    this.endRockHold();
     this.P = prepare(spec.level);
     this.maxHearts = spec.hearts || heartsFor(spec.level);
     this.S = newState(this.P, { tutorial: !!spec.tutorial, noLose: !!spec.noLose, hearts: this.maxHearts });
+    if (this.isDugum) this.S.dugum = this.DS;
     this._lastBlk = null;
     $("s-game").classList.toggle("mode-daily", !!spec.noLose);
     this.log = [];
@@ -161,10 +171,24 @@ export class Game {
     $("g-hint").classList.toggle("used-up", usedUp);
     $("g-hint").setAttribute("aria-disabled", String(cap === 0 || usedUp));
     const u = $("g-undo");
-    u.hidden = true;                                         // v0.3.5: oyun içi Geri al kaldırıldı (Bölüm yap editöründeki geri al duruyor)
-    $("s-game").querySelector(".game-bar").classList.toggle("two", !S.noLose);
+    const dl = $("g-deadlock");
+    const showDl = !!(this.isDugum && this.dugumDeadlock && !S.over);
+    const showUndo = !!(this.isDugum && !showDl && !S.over);
+    u.hidden = !showUndo;
+    if (showUndo) {
+      u.disabled = !this.dugumUndoStack.length || !this.canUseDugumUndo();
+      $("g-undo-cost").textContent = "Ücretsiz";
+    }
+    dl.hidden = !showDl;
+    if (showDl) {
+      $("g-deadlock-cost").textContent = this.dugumUndoStack.length ? "Geri al" : "Baştan";
+    }
+    const bar = $("s-game").querySelector(".game-bar");
+    const hasThird = (showDl || showUndo) && !S.noLose;
+    bar.classList.toggle("three", hasThird);
+    bar.classList.toggle("two", !hasThird && !S.noLose);
     $("g-restart").hidden = !!S.noLose;                      // günlükte baştan da yok: hata sayısı silinmesin
-    $("s-game").querySelector(".game-bar").classList.toggle("one", !!S.noLose);
+    bar.classList.toggle("one", !!S.noLose);
     this.tick();
   }
   toast(msg, kind = "bad", ms = 1600) {
@@ -186,6 +210,7 @@ export class Game {
       return;
     }
     if (this.pointers.size > 1) return;
+    if (this.isDugum && this.tryStartRockHold(e.clientX, e.clientY)) { e.preventDefault(); return; }
     if (!this.zoomable) { e.preventDefault(); this.handleTap(e.clientX, e.clientY); return; }
     this.gesture = { type: "maybe-tap", x: e.clientX, y: e.clientY, t: performance.now(), tx0: this.z.tx, ty0: this.z.ty, moved: 0 };
   }
@@ -209,6 +234,7 @@ export class Game {
     } else if (g.type === "maybe-tap" && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 14) g.type = "moved";
   }
   onUp(e) {
+    if (this._rockHold) { this.endRockHold(); this.pointers.delete(e.pointerId); return; }
     if (!this.pointers.has(e.pointerId)) return;
     this.pointers.delete(e.pointerId);
     const g = this.gesture;
@@ -287,7 +313,7 @@ export class Game {
     if (!cands.size) return null;
     if (cands.size === 1) return [...cands.keys()][0];
     const list = [...cands.entries()].sort((a, b) => a[1] - b[1]);
-    const free = list.filter(([id]) => checkExit(P, S, id).exits);
+    const free = list.filter(([id]) => this.isDugum ? dCheckExit(this.D, this.DS, id).exits : checkExit(P, S, id).exits);
     return (free.length ? free[0] : list[0])[0];
   }
 
@@ -295,9 +321,26 @@ export class Game {
     if (!this.active || this.S.over || !$("g-nohearts").hidden) return;
     // büyük tahtada hücre parmaktan çok küçükse yanlış oka dokunup can yakmasın: önce yakınlaştır
     if (this.spec.tapGuard && (this.cell || 99) * this.z.s < 13) { this.toast("Önce iki parmakla yakınlaştır", "info", 1600); return; }
+    // Düğüm: kapı veya şalter karesine dokununca o kanaldaki tüm eşler 1,5 sn parlar
+    if (this.isDugum && this.D) {
+      const hit = this.board.cellAt(clientX, clientY);
+      if (hit && hit.cell >= 0) {
+        const chG = this.D.gateCh[hit.cell];
+        const chT = this.D.trigCh[hit.cell];
+        if (chG >= 0 || chT >= 0) {
+          const ch = chG >= 0 ? chG : chT;
+          this.board.highlightChannel(ch, 1500);
+          const chNames = ["Turuncu · Daire", "Mavi · Üçgen", "Mor · Kare"];
+          const isOpen = !!(this.DS.g & (1 << ch));
+          this.toast(`Kanal ${ch + 1} (${chNames[ch % 3]}) · ${isOpen ? "açık" : "kapalı"}`, "info", 1500);
+          return;
+        }
+      }
+    }
     const id = this.pickArrow(clientX, clientY);
     if (id == null) return;
     this.startClock();
+    if (this.isDugum) { this.handleDugumTap(id); return; }
     const { P, S } = this;
     // çift dokunma: aynı engelli oka 450 ms içinde ikinci dokunuş can yakmaz
     const now = performance.now();
@@ -342,7 +385,176 @@ export class Game {
     }
   }
 
+
+  tryStartRockHold(clientX, clientY) {
+    if (!this.isDugum || !this.active || this.S.over || !$("g-nohearts").hidden) return false;
+    const hit = this.board.cellAt(clientX, clientY);
+    if (!hit || hit.cell < 0 || !this.DS.rocks.includes(hit.cell)) return false;
+    const cell = hit.cell;
+    this._rockHold = { cell, shown: false };
+    clearTimeout(this._rockHoldT);
+    const show = () => {
+      if (!this._rockHold || this._rockHold.cell !== cell) return;
+      this._rockHold.shown = true;
+      const pv = previewRockDrop(this.D, this.DS, cell);
+      this.board.showRockPreview(pv);
+      const msg = pv && pv.to !== pv.from
+        ? (pv.kind === "gate" ? "Kapı açılırsa taş gösterilen yere düşer" : "Altındaki yılan çıkarsa taş gösterilen yere düşer")
+        : "Bu taş şimdilik sağlam zeminde duruyor";
+      this.toast(msg, "info", 1800);
+    };
+    this._rockHoldT = setTimeout(show, 120);
+    return true;
+  }
+  endRockHold() {
+    clearTimeout(this._rockHoldT);
+    this._rockHoldT = null;
+    if (this._rockHold) {
+      this._rockHold = null;
+      this.board && this.board.clearRockPreview && this.board.clearRockPreview();
+    }
+  }
+  handleDugumTap(id) {
+    const { D, DS, S } = this;
+    const now = performance.now();
+    const ex = dCheckExit(D, DS, id);
+    if (this._lastBlk && this._lastBlk.id === id && now - this._lastBlk.t < 450 && !ex.exits) return;
+    clearTimeout(this._mt);
+    if (ex.exits) {
+      const snap = {
+        ds: dClone(DS),
+        alive: S.alive.slice(),
+        aliveCount: S.aliveCount,
+        moves: S.moves,
+        taps: S.taps
+      };
+      this.dugumUndoStack.push(snap);
+
+      const res = dApplyMove(D, DS, id);
+      S.taps++; S.moves++;
+      S.alive[id] = 0; S.aliveCount--;
+      this.DS = res.next;
+      S.dugum = this.DS;
+      this.log.push(id === this.hintId ? "Y" : "G");
+      if (id === this.hintId) this.hintId = null;
+      this.board.clearMarks(S);
+      this.board.clearRockPreview();
+      this.board.animateExit(id, ex.cells.length, this.reduce);
+      this.board.drawDugum(S);
+      if (res.drops.length) this.board.animateRockDrops(res.drops, this.reduce);
+      if (res.flipped.length) fx.unlock();
+      fx.exit();
+
+      if (this.DS.aliveCount === 0) {
+        S.over = "win";
+        this.dugumDeadlock = null;
+        $("g-toast").hidden = true;
+        this.hud();
+        this.onWin();
+        return;
+      }
+
+      const dl = dDeadlock(D, this.DS);
+      if (dl) {
+        if (S.tutorial && !this.dugumTutFreeUsed) {
+          this.dugumTutFreeUsed = true;
+          const tip = this.spec.n === 1
+            ? "Bu hamle kapıyı kilitledi · öğreticide ilk çıkmaz ücretsiz geri alındı"
+            : "Düşen taş çıkışı kalıcı kapattı · öğreticide ilk çıkmaz ücretsiz geri alındı";
+          setTimeout(() => {
+            if (!this.active || S.over) return;
+            const prev = this.dugumUndoStack.pop() || snap;
+            this.DS = dClone(prev.ds);
+            S.dugum = this.DS;
+            S.alive.set(prev.alive);
+            S.aliveCount = prev.aliveCount;
+            S.moves = prev.moves;
+            this.dugumDeadlock = null;
+            this.board.build(S);
+            fx.undo();
+            this.toast(tip, "info", 3200);
+            this.hud();
+          }, this.reduce ? 120 : 380);
+          this.hud();
+          return;
+        }
+        this.dugumDeadlock = dl;
+        this.toast(dl.reason + " · Çıkmazdan dön veya Baştan", "bad", 2800);
+      } else {
+        this.dugumDeadlock = null;
+        $("g-toast").hidden = true;
+      }
+      this.hud();
+      return;
+    }
+
+    this._lastBlk = { id, t: now };
+    S.taps++;
+    S.mistakes++;
+    this.log.push("R");
+    let lose = false;
+    if (!S.tutorial && !S.noLose) {
+      S.hearts = Math.max(0, S.hearts - 1);
+      if (S.hearts === 0) { S.over = "lose"; lose = true; }
+    }
+    if (ex.reason === "snake" && ex.blockerId >= 0) {
+      this.board.markFail(id, ex.blockerId, ex.cells, S);
+    } else {
+      this.board.markFail(id, -1, ex.cells, S);
+      this.board.drawDugum(S, { blockedCell: ex.blockedBy });
+    }
+    this.board.bump(id, this.reduce);
+    if (!this.reduce) this.wrap.animate([{ transform: "translateX(0)" }, { transform: "translateX(-3px)" }, { transform: "translateX(3px)" }, { transform: "translateX(-3px)" }, { transform: "translateX(0)" }], { duration: 240 });
+    fx.bump();
+    if (!lose && !S.tutorial && !S.noLose) fx.heart();
+    const msg = ex.reason === "gate" ? "Yol kapalı · kapalı kapı (önce şalterden geç)"
+      : ex.reason === "rock" ? "Yol kapalı · taş yolu kesiyor"
+      : ex.reason === "self" ? "Yol kapalı · yılan kendi gövdesine çarpıyor"
+      : "Yol kapalı · önündeki yılan parlıyor";
+    this.toast(msg);
+    this.hud(S.tutorial ? undefined : S.hearts);
+    this._mt = setTimeout(() => { if (this.active) { this.board.clearMarks(this.S); this.board.drawDugum(this.S); } }, 1400);
+    if (lose) {
+      fx.lose();
+      this.pauseClock(); this.paused = false;
+      setTimeout(() => { if (this.active && this.S.over === "lose") { $("g-nohearts").hidden = false; this.app.syncTrap && this.app.syncTrap(); } }, this.reduce ? 150 : 600);
+      try { this.app.onLose && this.app.onLose(this.spec, { log: this.log.slice() }); } catch (e) { console.warn("kayıp kaydı yazılamadı", e); }
+    }
+  }
+  // İleride reklam / premium Geri Al kilidi için tek kontrol noktası
+  canUseDugumUndo() {
+    return true;
+  }
+
+  doDugumUndo() {
+    if (!this.isDugum || this.S.over || !this.dugumUndoStack.length) return;
+    if (!this.canUseDugumUndo()) return;
+    const S = this.S;
+    const prev = this.dugumUndoStack.pop();
+    this.DS = dClone(prev.ds);
+    S.dugum = this.DS;
+    S.alive.set(prev.alive);
+    S.aliveCount = prev.aliveCount;
+    S.moves = prev.moves;
+    S.undos++;
+    this.dugumDeadlock = dDeadlock(this.D, this.DS);
+    this.log.push("B");
+    this.board.marks = null;
+    this.board.build(S);
+    if (this.hintId != null && S.alive[this.hintId]) this.board.setHint(this.hintId, S);
+    fx.undo();
+    this.toast(this.dugumDeadlock ? "1 hamle geri alındı · bir adım daha geri alabilirsin" : "1 hamle geri alındı", "info", 1400);
+    this.hud();
+  }
+
+  doDeadlockRevert() {
+    if (!this.isDugum || this.S.over) return;
+    if (this.dugumUndoStack.length) this.doDugumUndo();
+    else this.doRestart(false);
+  }
+
   doUndo() {
+    if (this.isDugum) { this.doDugumUndo(); return; }
     const S = this.S;
     if (S.tutorial) {
       if (S.over || !S.undoStack.length) return;
@@ -386,10 +598,23 @@ export class Game {
     if (save.hints <= 0) { this.toast("İpucun kalmadı · kusursuz 5 bölümde ve her günlükte +1", "info", 2400); return; }
     if (this.hintId != null && S.alive[this.hintId]) {
       // v0.3.3: gösterilen ipucu artık geçerli bir hamle değilse yenisi seçilir, hak düşmez
-      if (checkExit(this.P, S, this.hintId).exits) { this.board.setHint(this.hintId, S); this.revealHint(this.hintId); return; }
+      if ((this.isDugum ? dCheckExit(this.D, this.DS, this.hintId).exits : checkExit(this.P, S, this.hintId).exits)) { this.board.setHint(this.hintId, S); this.revealHint(this.hintId); return; }
       this.hintId = null; this.board.setHint(null, S);
     }
-    const free = freeArrows(this.P, S);
+    if (this.isDugum) {
+      if (this.dugumDeadlock) { this.toast("Önce Çıkmazdan dön’e bas", "info", 1800); return; }
+      const pick = dSuggestHint(this.D, this.DS);
+      if (pick < 0) return;
+      store.update("save", s => { s.hints = Math.max(0, s.hints - 1); });
+      S.hintsUsed++;
+      this.hintId = pick;
+      this.board.setHint(this.hintId, S);
+      this.revealHint(this.hintId);
+      fx.hint();
+      this.hud();
+      return;
+    }
+        const free = freeArrows(this.P, S);
     if (!free.length) return;
     const keyFirst = free.find(i => this.P.arrows[i].keyColor != null);
     const id = keyFirst ?? free[0];
@@ -403,6 +628,14 @@ export class Game {
   }
   doRestart(fromLose) {
     restart(this.P, this.S);
+    if (this.isDugum) {
+      this.DS = dClone(this.D.init);
+      this.S.dugum = this.DS;
+      this.dugumUndoStack = [];
+      this.dugumDeadlock = null;
+      this.dugumTutFreeUsed = false;
+      this.endRockHold();
+    }
     this.log = [];
     this.hintId = null;
     store.remove("run");
@@ -413,7 +646,7 @@ export class Game {
     this.hud();
   }
   saveRun() {
-    if (!this.active || !this.S || this.S.over || this.spec.mode === "test") return;
+    if (!this.active || !this.S || this.S.over || this.spec.mode === "test" || this.isDugum) return;
     if (this.S.aliveCount === this.P.arrows.length && !this.log.length) return;
     const S = this.S;
     store.set("run", { ref: this.spec.ref, h: this.spec.hash || "", mistakes: S.mistakes, n: this.P.arrows.length, alive: Array.from(S.alive), keyOpen: S.keyOpen, hearts: S.hearts, taps: S.taps, moves: S.moves, undos: S.undos, hintsUsed: S.hintsUsed, log: this.log, ms: Math.round(this.elapsed()), savedAt: Date.now() });

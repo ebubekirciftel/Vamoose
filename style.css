@@ -808,3 +808,38 @@ html[data-theme="siyah"] .mm-toggle { background: rgba(0, 0, 0, .9); color: #d9d
 /* v0.3.5: Yılan Ustası'nda bölümün ipucu hakkı bitince düğme kapalı görünür */
 #g-hint.used-up { cursor: default; }
 #g-hint.used-up .badge { background: var(--surface-2); color: var(--text-3); }
+
+
+/* v0.4.1 Kitap II: Düğüm */
+.bookc-dugum { border-color: rgba(245, 158, 11, .28); }
+.bookc-dugum .ring-dugum { stroke: #f59e0b; }
+.btn.amber-btn { background: #f59e0b; color: #0b1328; font-weight: 700; }
+.btn.amber-btn:active { filter: brightness(.92); }
+.gbtn-deadlock { border-color: rgba(245, 158, 11, .65); background: rgba(245, 158, 11, .16); color: #fde68a; }
+.gbtn-deadlock .cost { color: #fbbf24; }
+.game-bar.three { grid-template-columns: 1.35fr 1fr 1fr; }
+html[data-theme="night"] .bookc-dugum { border-color: rgba(217, 179, 108, .30); }
+html[data-theme="night"] .bookc-dugum .ring-dugum { stroke: #d9b36c; }
+html[data-theme="night"] .btn.amber-btn { background: #d9b36c; color: #17181c; }
+html[data-theme="night"] .gbtn-deadlock { border-color: rgba(217, 179, 108, .55); background: rgba(217, 179, 108, .14); color: #ead2a0; }
+html[data-theme="siyah"] .bookc-dugum { border-color: rgba(194, 176, 134, .32); }
+html[data-theme="siyah"] .bookc-dugum .ring-dugum { stroke: #c2b086; }
+html[data-theme="siyah"] .btn.amber-btn { background: #c2b086; color: #000000; }
+html[data-theme="siyah"] .gbtn-deadlock { border-color: rgba(194, 176, 134, .55); background: rgba(194, 176, 134, .14); color: #e2d4b4; }
+
+/* v0.4.1 Düğüm kanal parlatma (dokununca aynı kanaldaki tüm kapı ve şalterler parlar) */
+.dugum-switch.ch-pulse, .dugum-gate.ch-pulse {
+  animation: dugumChPulse 360ms ease-in-out 4 alternate;
+  filter: drop-shadow(0 0 10px currentColor);
+}
+.dugum-switch.ch-pulse .ch-halo, .dugum-gate.ch-pulse .ch-halo {
+  opacity: .95 !important;
+}
+@keyframes dugumChPulse {
+  from { opacity: .62; }
+  to { opacity: 1; }
+}
+.reduce-motion .dugum-switch.ch-pulse, .reduce-motion .dugum-gate.ch-pulse {
+  animation: none;
+  filter: drop-shadow(0 0 8px currentColor);
+}

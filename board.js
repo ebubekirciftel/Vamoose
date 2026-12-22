@@ -81,9 +81,14 @@ export class Board {
     el("rect", { x: 0, y: 0, width: w * S, height: h * S, fill: `url(#${pid})` }, svg);
     this.floorLayer = el("g", {}, svg);
     this.drawFloor();
+    this.dugumLayer = el("g", { class: "dugum-layer" }, svg);
     this.rayLayer = el("g", {}, svg);
     this.arrowLayer = el("g", {}, svg);
+    this.rockLayer = el("g", { class: "rock-layer" }, svg);
+    this.previewLayer = el("g", { class: "preview-layer" }, svg);
     this.topLayer = el("g", {}, svg);
+    this.rockNodes = new Map();
+    if (L.dugum) this.drawDugum(state);
     this.groups.clear();
     for (const a of L.arrows) {
       if (state && !state.alive[a.id]) continue;
@@ -104,6 +109,133 @@ export class Board {
       el("path", { d: dd, stroke: "#ffffff", "stroke-width": 12, "stroke-linecap": "round" }, g);
       el("path", { d: dd, stroke: "#9cc2ff", "stroke-width": 4, "stroke-linecap": "round", transform: f.orient === "fwd" ? "translate(-3,-3)" : "translate(3,-3)" }, g);
     }
+  }
+  drawDugum(state, opts = {}) {
+    if (!this.L.dugum || !this.dugumLayer || !this.rockLayer) return;
+    this.dugumLayer.textContent = "";
+    this.rockLayer.textContent = "";
+    this.rockNodes.clear();
+    const { w } = this.L;
+    // 3 kanal: renk + şekil (renk körlüğü dostu, tüm temalarda okunaklı)
+    // 0: Turuncu + Daire, 1: Mavi/Turkuaz + Üçgen, 2: Mor + Kare
+    const chCols = this.siyah
+      ? ["#d9a441", "#56b4d3", "#b388d9"]
+      : this.night
+        ? ["#e2b86b", "#4cc3e8", "#c08ef2"]
+        : ["#f59e0b", "#22d3ee", "#c084fc"];
+    const shapePath = (k, cx, cy, r) => {
+      const m = k % 3;
+      if (m === 0) return `M${cx - r} ${cy} A${r} ${r} 0 1 0 ${cx + r} ${cy} A${r} ${r} 0 1 0 ${cx - r} ${cy}`; // Daire
+      if (m === 1) return `M${cx} ${cy - r} L${cx + r * 1.1} ${cy + r * 0.9} H${cx - r * 1.1} Z`; // Üçgen
+      return `M${cx - r * 0.9} ${cy - r * 0.9} H${cx + r * 0.9} V${cy + r * 0.9} H${cx - r * 0.9} Z`; // Kare
+    };
+    const gBits = state && state.dugum ? state.dugum.g : 0;
+    const rocks = state && state.dugum ? state.dugum.rocks : (this.L.dugum.rocks || []);
+    const channels = this.L.dugum.channels || [];
+    const blkCell = opts.blockedCell ?? -1;
+
+    // Şalter (tetik) ve Kapı çizimleri: Kilit/Anahtar'dan tamamen farklı görsel dil
+    channels.forEach((ch, k) => {
+      const col = chCols[k % chCols.length];
+      const isOpen = !!(gBits & (1 << k));
+      const hiCh = opts.highlightCh != null ? opts.highlightCh : this._hiCh;
+      const isHi = hiCh === k;
+      for (const t of ch.triggers) {
+        const [x, y] = xy(t, w);
+        const g = el("g", { class: "dugum-switch" + (isHi ? " ch-pulse" : ""), "data-ch": k, style: `color:${col}`, transform: `translate(${x * S},${y * S})` }, this.dugumLayer);
+        el("rect", { class: "ch-halo", x: 3, y: 3, width: S - 6, height: S - 6, rx: 22, fill: "none", stroke: col, "stroke-width": 6, opacity: 0 }, g);
+        el("rect", { x: 10, y: 10, width: S - 20, height: S - 20, rx: 20, fill: col, opacity: .16, stroke: col, "stroke-width": 4.5, "stroke-dasharray": "10 6" }, g);
+        // Şalter anahtarı simgesi (pill + kayar top)
+        el("rect", { x: 24, y: 52, width: 52, height: 22, rx: 11, fill: this.siyah ? "#080808" : "#0b1328", stroke: col, "stroke-width": 4 }, g);
+        el("circle", { cx: isOpen ? 64 : 36, cy: 63, r: 7.5, fill: col }, g);
+        // Kanal şekil rozeti (Daire / Üçgen / Kare)
+        el("path", { d: shapePath(k, 50, 30, 11), fill: col, opacity: .95 }, g);
+      }
+      for (const gt of ch.gates) {
+        const [x, y] = xy(gt.cell, w);
+        const g = el("g", { class: "dugum-gate " + (isOpen ? "open" : "closed") + (isHi ? " ch-pulse" : ""), "data-ch": k, "data-cell": gt.cell, style: `color:${col}`, transform: `translate(${x * S},${y * S})` }, this.dugumLayer);
+        el("rect", { class: "ch-halo", x: 2, y: 2, width: S - 4, height: S - 4, rx: 18, fill: "none", stroke: col, "stroke-width": 6, opacity: 0 }, g);
+        if (!isOpen) {
+          // Kapalı kapı: kalın yatay kiriş + raf yüzeyi (taş üstünde durur) + ortada kanal şekli
+          const hi = gt.cell === blkCell;
+          el("rect", { x: 6, y: 8, width: S - 12, height: S - 16, rx: 14, fill: this.siyah ? "#18181c" : "#162038", stroke: hi ? "var(--bad)" : col, "stroke-width": hi ? 7 : 5 }, g);
+          el("line", { x1: 14, y1: 28, x2: S - 14, y2: 28, stroke: col, "stroke-width": 6, "stroke-linecap": "round", opacity: .85 }, g);
+          el("line", { x1: 14, y1: 72, x2: S - 14, y2: 72, stroke: col, "stroke-width": 6, "stroke-linecap": "round", opacity: .85 }, g);
+          el("rect", { x: 10, y: 10, width: S - 20, height: 9, rx: 4, fill: col, opacity: .55 }, g);
+          el("path", { d: shapePath(k, 50, 50, 12), fill: col, opacity: .95 }, g);
+        } else {
+          // Açık kapı: kenarlara çekilmiş iki çene + silik kanal şekli (yılan ve taş geçer)
+          el("rect", { x: 6, y: 10, width: 14, height: S - 20, rx: 5, fill: col, opacity: .55 }, g);
+          el("rect", { x: S - 20, y: 10, width: 14, height: S - 20, rx: 5, fill: col, opacity: .55 }, g);
+          el("rect", { x: 12, y: 12, width: S - 24, height: S - 24, rx: 14, fill: "none", stroke: col, "stroke-width": 2.5, "stroke-dasharray": "6 8", opacity: .4 }, g);
+          el("path", { d: shapePath(k, 50, 50, 9), fill: "none", stroke: col, "stroke-width": 3, opacity: .6 }, g);
+        }
+      }
+    });
+
+    // Düşen taşlar
+    for (const rc of rocks) {
+      const [x, y] = xy(rc, w);
+      const hi = rc === blkCell;
+      const g = el("g", { class: "dugum-rock", "data-rock-cell": rc, transform: `translate(${x * S},${y * S})` }, this.rockLayer);
+      const bodyFill = this.siyah ? "#383b44" : this.night ? "#4a5160" : "#56637a";
+      const bevelFill = this.siyah ? "#525663" : this.night ? "#687287" : "#7b8ba8";
+      const strokeCol = hi ? "var(--bad)" : (this.siyah ? "#8a8f9e" : "#cbd5e1");
+      el("polygon", { points: "18,14 82,14 90,34 86,84 14,84 10,34", fill: bodyFill, stroke: strokeCol, "stroke-width": hi ? 7 : 4.5, "stroke-linejoin": "round" }, g);
+      el("polygon", { points: "22,19 78,19 83,34 17,34", fill: bevelFill, opacity: .65 }, g);
+      // Yerçekimi oku (aşağı düşer görsel ipucu)
+      el("path", { d: "M38 52 L50 66 L62 52", fill: "none", stroke: "#e2e8f0", "stroke-width": 6, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: .78 }, g);
+      this.rockNodes.set(rc, g);
+    }
+  }
+  animateRockDrops(drops, reduce) {
+    if (!drops || !drops.length || reduce) return;
+    const { w } = this.L;
+    for (const d of drops) {
+      const node = this.rockNodes && this.rockNodes.get(d.to);
+      if (!node) continue;
+      const y0 = (d.from / w) | 0, y1 = (d.to / w) | 0;
+      const dy = (y1 - y0) * S;
+      if (dy <= 0) continue;
+      const [x, y] = xy(d.to, w);
+      node.animate([
+        { transform: `translate(${x * S}px,${y * S - dy}px)` },
+        { transform: `translate(${x * S}px,${y * S}px)` }
+      ], { duration: Math.min(340, 140 + (y1 - y0) * 45) * Board.timeScale, easing: "cubic-bezier(.22,.85,.35,1)" });
+    }
+  }
+  showRockPreview(pv) {
+    if (!this.previewLayer) return;
+    this.previewLayer.textContent = "";
+    if (!pv) return;
+    const { w } = this.L;
+    const [x0, y0] = xy(pv.from, w), [x1, y1] = xy(pv.to, w);
+    const col = pv.kind === "gate" ? "#f59e0b" : "#38bdf8";
+    if (pv.to === pv.from) {
+      el("rect", { x: x0 * S + 8, y: y0 * S + 8, width: S - 16, height: S - 16, rx: 16, fill: "none", stroke: "#94a3b8", "stroke-width": 5, "stroke-dasharray": "8 6" }, this.previewLayer);
+      return;
+    }
+    const cx = x0 * S + S / 2;
+    el("line", { x1: cx, y1: y0 * S + S / 2, x2: cx, y2: y1 * S + S / 2, stroke: col, "stroke-width": 8, "stroke-dasharray": "12 10", "stroke-linecap": "round", opacity: .88 }, this.previewLayer);
+    const g = el("g", { transform: `translate(${x1 * S},${y1 * S})`, opacity: .85 }, this.previewLayer);
+    el("polygon", { points: "18,14 82,14 90,34 86,84 14,84 10,34", fill: col, "fill-opacity": .24, stroke: col, "stroke-width": 5, "stroke-dasharray": "10 6", "stroke-linejoin": "round" }, g);
+    el("path", { d: "M38 48 L50 62 L62 48", fill: "none", stroke: col, "stroke-width": 6, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
+  }
+  clearRockPreview() {
+    if (this.previewLayer) this.previewLayer.textContent = "";
+  }
+  highlightChannel(chIdx, ms = 1500) {
+    if (!this.dugumLayer) return;
+    clearTimeout(this._hiChT);
+    this._hiCh = chIdx;
+    for (const node of this.dugumLayer.querySelectorAll(".ch-pulse")) node.classList.remove("ch-pulse");
+    if (chIdx == null || chIdx < 0) return;
+    for (const node of this.dugumLayer.querySelectorAll(`[data-ch="${chIdx}"]`)) node.classList.add("ch-pulse");
+    this._hiChT = setTimeout(() => {
+      this._hiCh = null;
+      if (!this.dugumLayer) return;
+      for (const node of this.dugumLayer.querySelectorAll(".ch-pulse")) node.classList.remove("ch-pulse");
+    }, ms);
   }
   // flags: { blocker, failed, hint, stuck, dim }
   // v0.3 çizim: onaylı örnekler (vamoose_ornek/mock*.png normal, gece*.png gece). Gövde 0.56 hücre, yuvarlak eklem,

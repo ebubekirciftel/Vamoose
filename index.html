@@ -113,6 +113,14 @@
         <div class="bookc-txt"><span class="eyebrow">Kitap</span><b id="home-book-title"></b><span class="small" id="home-book-note"></span></div>
         <button class="btn teal" data-act="continue" id="home-continue">Devam</button>
       </div>
+      <div class="bookc bookc-dugum" id="home-dugum-card" role="button" tabindex="0" data-act="dugum" aria-label="Kitap 2 · Düğüm">
+        <div class="ring" aria-hidden="true">
+          <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" class="ring-bg"/><circle cx="32" cy="32" r="26" class="ring-fg ring-dugum" id="home-dugum-ring"/></svg>
+          <div class="ring-n"><b id="home-dugum-count">0</b><small id="home-dugum-of">/ 30</small></div>
+        </div>
+        <div class="bookc-txt"><span class="eyebrow amber">Kitap 2 · Düğüm</span><b id="home-dugum-title">Bölüm 1</b><span class="small" id="home-dugum-note">Kapı ve Düşen Taş · 30 bölüm</span></div>
+        <button class="btn amber-btn" data-act="continue-dugum" id="home-dugum-continue">Başla</button>
+      </div>
       <button class="tile expert wide" id="home-expert" data-act="expert"><span class="ic"><svg><use href="#i-crown"/></svg></span><b>Yılan Ustası</b><span class="small" id="home-expert-note">İlk Kıvrım’ı bitirince açılır</span></button>
       <div class="home-grid">
         <button class="tile t-create" data-act="creator"><span class="ic"><svg><use href="#i-build"/></svg></span><b>Bölüm yap</b><span class="small">Kendi tahtanı kur</span></button>
@@ -155,6 +163,7 @@
   </div>
   <div class="game-bar">
     <button class="gbtn" id="g-undo" hidden><svg><use href="#i-undo"/></svg>Geri al<span class="cost" id="g-undo-cost">1 can</span></button>
+    <button class="gbtn gbtn-deadlock" id="g-deadlock" hidden><svg><use href="#i-undo"/></svg>Çıkmazdan dön<span class="cost" id="g-deadlock-cost">1 can</span></button>
     <button class="gbtn" id="g-hint"><span class="badge" id="g-hint-n">3</span><svg><use href="#i-hint"/></svg>İpucu<span class="cost">&nbsp;</span></button>
     <button class="gbtn" id="g-restart"><svg><use href="#i-restart"/></svg>Baştan<span class="cost">&nbsp;</span></button>
   </div>

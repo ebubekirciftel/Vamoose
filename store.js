@@ -11,7 +11,7 @@ const arr = (v, f, max = 1000) => (Array.isArray(v) ? v.filter(f).slice(-max) : 
 const objOf = (v, f) => { const o = {}; if (isObj(v)) for (const k of Object.keys(v)) { const r = f(v[k], k); if (r != null) o[k] = r; } return o; };
 
 const DEF = {
-  save: { schema: 3, hints: 3, flawlessProgress: 0, flawless: [], records: {}, maxLevel: 0, expertMax: 0, name: "", skipped: [], losses: {}, lastTitle: "" },
+  save: { schema: 3, hints: 3, flawlessProgress: 0, flawless: [], records: {}, maxLevel: 0, expertMax: 0, dugumMax: 0, name: "", skipped: [], losses: {}, lastTitle: "" },
   daily: { schema: 3, lastWinDay: null, streak: 0, best: 0, results: {}, wins: [] },
   settings: { schema: 2, sound: true, haptics: true, reduceMotion: false, colorblind: false, eyes: true, theme: "normal" },
   custom: [],
@@ -33,7 +33,7 @@ const SANE = {
     return {
       schema: 3, hints: int(o.hints, 3, 0, 99), flawlessProgress: int(o.flawlessProgress, 0, 0, 9999),
       flawless: old ? [] : arr(o.flawless, x => Number.isInteger(x) && x > 0, 500), records,
-      maxLevel: int(o.maxLevel, 0, 0, 100), expertMax: int(o.expertMax, 0, 0, 100), name: str(o.name, "", 12),
+      maxLevel: int(o.maxLevel, 0, 0, 100), expertMax: int(o.expertMax, 0, 0, 100), dugumMax: int(o.dugumMax, 0, 0, 100), name: str(o.name, "", 12),
       skipped: old ? [] : arr(o.skipped, x => Number.isInteger(x) && x > 0, 500),
       losses: old ? {} : objOf(o.losses, x => (typeof x === "number" && x >= 0 ? Math.round(x) : null)), lastTitle: str(o.lastTitle, "", 20),
     };
