@@ -87,6 +87,7 @@ export class Board {
     this.rockLayer = el("g", { class: "rock-layer" }, svg);
     this.previewLayer = el("g", { class: "preview-layer" }, svg);
     this.topLayer = el("g", {}, svg);
+    this.gateFxLayer = el("g", { class: "gate-fx-layer", "pointer-events": "none" }, svg);
     this.rockNodes = new Map();
     if (L.dugum) this.drawDugum(state);
     this.groups.clear();
@@ -457,6 +458,49 @@ export class Board {
     };
     requestAnimationFrame(frame);
     return true;
+  }
+  // v0.4.1 a5: yılan açık kapıdan geçerken kapı çerçevesi kanal renginde parlar, çeneler hafifçe açılır, dışa doğru yumuşak bir halka yayılır.
+  gatePassFx(rayCells, openGates, reduce) {
+    if (!this.gateFxLayer || !this.L.dugum || !openGates || !openGates.length) return;
+    const L = this.L, w = L.w, D = L.dugum;
+    const gates = openGates.filter(c => rayCells.includes(c));
+    if (!gates.length) return;
+    const bodyLen = 0;
+    const rayLen = rayCells.length;
+    // animateExitPath ile aynı süre hesabı
+    const cells = rayLen + 3 + 1;
+    const dur = Math.min(650, 380 + 11 * cells) * (Board.timeScale || 1);
+    for (const c of gates) {
+      const k = D.gateCh ? D.gateCh[c] : -1;
+      const node = this.dugumLayer && this.dugumLayer.querySelector(`.dugum-gate[data-cell="${c}"]`);
+      const col = (node && node.style.color) || "#f59e0b";
+      const idx = rayCells.indexOf(c);
+      const frac = Math.min(0.92, (idx + 0.5) / (rayLen + 3));
+      const e = frac; const kk = e < 0.5 ? Math.sqrt(e / 2) : 1 - Math.sqrt((1 - e) / 2);
+      const delay = Math.max(0, kk * dur - 60);
+      const x = (c % w) * S, y = Math.floor(c / w) * S;
+      const g = el("g", { class: "gate-pass-fx", transform: `translate(${x},${y})`, opacity: 0 }, this.gateFxLayer);
+      const glow = el("rect", { x: 4, y: 4, width: S - 8, height: S - 8, rx: 16, fill: col, opacity: 0 }, g);
+      const frame = el("rect", { x: 5, y: 5, width: S - 10, height: S - 10, rx: 16, fill: "none", stroke: col, "stroke-width": 6 }, g);
+      const ripple = el("rect", { x: 8, y: 8, width: S - 16, height: S - 16, rx: 14, fill: "none", stroke: col, "stroke-width": 5 }, g);
+      const ease = "cubic-bezier(.2,.8,.2,1)";
+      if (reduce) {
+        g.animate([{ opacity: 0 }, { opacity: .8, offset: .3 }, { opacity: 0 }], { duration: 260, delay, fill: "forwards" }).onfinish = () => g.remove();
+        setTimeout(() => g.remove(), delay + 400);
+        continue;
+      }
+      g.animate([{ opacity: 0 }, { opacity: 1, offset: .25 }, { opacity: 1, offset: .6 }, { opacity: 0 }], { duration: 520, delay, easing: "ease-out", fill: "forwards" });
+      glow.animate([{ opacity: 0 }, { opacity: .28, offset: .3 }, { opacity: 0 }], { duration: 520, delay, easing: "ease-out", fill: "forwards" });
+      frame.animate([{ transform: "scale(1)", strokeWidth: 6 }, { transform: "scale(1.08)", strokeWidth: 8, offset: .35 }, { transform: "scale(1)", strokeWidth: 6 }], { duration: 520, delay, easing: ease, fill: "forwards" });
+      frame.style.transformOrigin = `${S / 2}px ${S / 2}px`; frame.style.transformBox = "view-box";
+      ripple.animate([{ transform: "scale(.7)", opacity: .9, strokeWidth: 6 }, { transform: "scale(1.45)", opacity: 0, strokeWidth: 1.5 }], { duration: 560, delay: delay + 40, easing: ease, fill: "forwards" });
+      ripple.style.transformOrigin = `${S / 2}px ${S / 2}px`; ripple.style.transformBox = "view-box";
+      if (node && node.classList.contains("open")) {
+        const jaws = [...node.querySelectorAll("rect")].filter(r => r.getAttribute("class") !== "ch-halo" && +r.getAttribute("width") === 14);
+        jaws.forEach((j, q) => { const dx = q === 0 ? -5 : 5; j.animate([{ transform: "translateX(0px)" }, { transform: `translateX(${dx}px)`, offset: .35 }, { transform: "translateX(0px)" }], { duration: 520, delay, easing: ease }); });
+      }
+      setTimeout(() => g.remove(), delay + 800);
+    }
   }
   // Kazanma kutlaması: tahtanın ortasından renkli kıvılcımlar + tahtada parlama halkası
   celebrate() {

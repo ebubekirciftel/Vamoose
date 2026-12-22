@@ -421,6 +421,9 @@ export class Game {
     if (this._lastBlk && this._lastBlk.id === id && now - this._lastBlk.t < 450 && !ex.exits) return;
     clearTimeout(this._mt);
     if (ex.exits) {
+      // hamleden önce açık olan ve ışının geçtiği kapılar (geçiş efekti için)
+      const openGatesBefore = [];
+      if (D.gateCh) for (const c of ex.cells) { const gk = D.gateCh[c]; if (gk >= 0 && (DS.g & (1 << gk)) && !openGatesBefore.includes(c)) openGatesBefore.push(c); }
       const snap = {
         ds: dClone(DS),
         alive: S.alive.slice(),
@@ -441,6 +444,7 @@ export class Game {
       this.board.clearRockPreview();
       if (!this.board.animateExitPath(id, ex.cells, this.reduce)) this.board.animateExit(id, ex.cells.length, this.reduce);
       this.board.drawDugum(S);
+      if (this.board.gatePassFx) this.board.gatePassFx(ex.cells, openGatesBefore, this.reduce);
       if (res.drops.length) this.board.animateRockDrops(res.drops, this.reduce);
       if (res.flipped.length) fx.unlock();
       fx.exit();

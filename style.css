@@ -880,3 +880,21 @@ html[data-theme="siyah"] .gbtn-deadlock { border-color: rgba(194, 176, 134, .55)
 html[data-theme="night"] .pillar { background: linear-gradient(165deg, color-mix(in srgb, var(--ac1) 18%, #24262b), #1d1e22); }
 html[data-theme="black"] .pillar, html[data-theme="siyah"] .pillar { background: linear-gradient(165deg, color-mix(in srgb, var(--ac1) 14%, #0a0a0a), #050505); }
 @media (max-width: 360px) { .pillar { min-height: 132px; padding: 10px 6px; } .pillar b { font-size: 14.5px; } .pillar .ic { width: 44px; height: 44px; } }
+
+
+/* v0.4.1 a5: ana ekran üst başlığı — dar telefonlarda (360–430 px) "Vamoose" yazısı tam görünsün */
+@media (max-width: 430px) {
+  .home-top { gap: 6px; }
+  .home-top h1.wordmark { flex: 0 0 auto; overflow: visible; font-size: 27px; padding-right: 4px; margin-right: 0; }
+  .home-top .logo-btn { width: 44px; height: 44px; }
+  .home-top .logo-btn .mascot { width: 36px; height: 36px; }
+  .home-top .icon-btn { width: 42px; height: 42px; }
+  .home-top .chip.streak { padding: 0 7px; gap: 3px; }
+}
+@media (max-width: 370px) {
+  .home-top { gap: 4px; }
+  .home-top h1.wordmark { font-size: 24px; letter-spacing: -.8px; }
+  .home-top .logo-btn { width: 40px; height: 40px; }
+  .home-top .logo-btn .mascot { width: 32px; height: 32px; }
+  .home-top .icon-btn { width: 40px; height: 40px; }
+}
