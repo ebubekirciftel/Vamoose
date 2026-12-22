@@ -14,3 +14,5 @@ export const CONFIG = {
     { id: "rovans", name: "Rövanş", desc: "Düellodan sonra tek dokunuşla rövanş linki at" },
   ],
 };
+// Test için tüm kitaplar ve bölümler açık. Yayında false yap.
+export const UNLOCK_ALL = true;

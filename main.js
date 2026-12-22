@@ -6,7 +6,7 @@ import { dayNumber, weekdayOf, dateOf, generateDaily } from "./daily.js";
 import { heartsFor } from "./rules.js";
 import { verifyInWorker } from "./verify.js";
 import { rate } from "./calibrate.js";
-import { CONFIG } from "./config.js";
+import { CONFIG, UNLOCK_ALL } from "./config.js";
 import { store, codeHash } from "./store.js";
 import { Game, starsFor } from "./game.js";
 import { Creator, levelCode } from "./creator.js";
@@ -125,7 +125,7 @@ class App {
     catch { this.toast("Yılan Ustası yüklenemedi · internete bağlanıp tekrar dene", 2600); return false; }
   }
   expertLevel(n) { return this.expert[n] || (this.expert[n] = unpack(this.expertMeta[n - 1].code)); }
-  expertUnlocked() { return store.get("save").maxLevel >= BOOK_N; }
+  expertUnlocked() { return UNLOCK_ALL || store.get("save").maxLevel >= BOOK_N; }
   today() {
     const dn = dayNumber(Date.now(), CONFIG.DAY1);
     // yayından önce (dn < 1) deneme günlüğü. v0.3.0: deneme günleri de seriyi sayar.
@@ -257,7 +257,7 @@ class App {
     $("home-book-of").textContent = `/ ${BOOK_N}`;
     $("home-book-title").textContent = done ? `${BOOK_NAME} bitti` : `Bölüm ${next}`;
     const bk = document.querySelector(".bookc-txt .eyebrow"); if (bk) bk.textContent = `Kitap 1 · ${BOOK_NAME}`;
-    const ex = $("home-expert"), exOpen = done;
+    const ex = $("home-expert"), exOpen = done || UNLOCK_ALL;
     ex.classList.toggle("locked", !exOpen);
     ex.querySelector(".ic use").setAttribute("href", exOpen ? "#i-crown" : "#t-lock");
     $("home-expert-note").textContent = exOpen ? (save.expertMax ? `${save.expertMax} / ${EXPERT_N} · devam` : "25×25'ten 40×40'a · 2 can") : `${BOOK_NAME}’ı bitirince açılır`;
@@ -328,7 +328,7 @@ class App {
     const next = max + 1;
     $("book-grid").innerHTML = Array.from({ length: N }, (_, i) => {
       const n = i + 1, r = save.records[P + n];
-      const locked = n > next;
+      const locked = !UNLOCK_ALL && n > next;
       const skipped = !ex && !dg && !r && (save.skipped || []).includes(n);
       const side = ex ? (this.expertMeta[i] ? `${this.expertMeta[i].w}×${this.expertMeta[i].h}` : "") : "";
       const dlv = dg && this.dugumLevels ? this.dugumLevels[i] : null;
