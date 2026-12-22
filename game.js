@@ -439,7 +439,7 @@ export class Game {
       if (id === this.hintId) this.hintId = null;
       this.board.clearMarks(S);
       this.board.clearRockPreview();
-      this.board.animateExit(id, ex.cells.length, this.reduce);
+      if (!this.board.animateExitPath(id, ex.cells, this.reduce)) this.board.animateExit(id, ex.cells.length, this.reduce);
       this.board.drawDugum(S);
       if (res.drops.length) this.board.animateRockDrops(res.drops, this.reduce);
       if (res.flipped.length) fx.unlock();
