@@ -178,13 +178,20 @@ export class Board {
       const [x, y] = xy(rc, w);
       const hi = rc === blkCell;
       const g = el("g", { class: "dugum-rock", "data-rock-cell": rc, transform: `translate(${x * S},${y * S})` }, this.rockLayer);
-      const bodyFill = this.siyah ? "#383b44" : this.night ? "#4a5160" : "#56637a";
-      const bevelFill = this.siyah ? "#525663" : this.night ? "#687287" : "#7b8ba8";
-      const strokeCol = hi ? "var(--bad)" : (this.siyah ? "#8a8f9e" : "#cbd5e1");
-      el("polygon", { points: "18,14 82,14 90,34 86,84 14,84 10,34", fill: bodyFill, stroke: strokeCol, "stroke-width": hi ? 7 : 4.5, "stroke-linejoin": "round" }, g);
-      el("polygon", { points: "22,19 78,19 83,34 17,34", fill: bevelFill, opacity: .65 }, g);
-      // Yerçekimi oku (aşağı düşer görsel ipucu)
-      el("path", { d: "M38 52 L50 66 L62 52", fill: "none", stroke: "#e2e8f0", "stroke-width": 6, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: .78 }, g);
+      // Dolgun kaya: düzensiz taş silueti, üstte sıcak ışık yüzeyi, altta koyu pah/gölge, çatlaklar (ok yok)
+      const uid = "rk" + rc;
+      const edge = hi ? "var(--bad)" : (this.siyah ? "#f1d3aa" : this.night ? "#2a1a0f" : "#3a2414");
+      el("ellipse", { cx: 51, cy: 89, rx: 37, ry: 6.5, fill: "#000", opacity: this.siyah ? .55 : .32 }, g);
+      const body = el("path", { d: "M20 30 L31 13 L55 8 L77 15 L90 33 L92 57 L83 80 L62 90 L36 89 L15 77 L8 55 L11 39 Z", fill: "#9a7048", stroke: edge, "stroke-width": hi ? 6 : 3.6, "stroke-linejoin": "round" }, g);
+      el("path", { d: "M20 30 L31 13 L55 8 L77 15 L90 33 L80 39 L58 35 L39 41 L19 43 L11 39 Z", fill: "#d9b07c" }, g);
+      el("path", { d: "M31 13 L55 8 L60 20 L40 24 Z", fill: "#f1d6a8", opacity: .9 }, g);
+      el("path", { d: "M15 77 L36 89 L62 90 L83 80 L78 70 L60 79 L38 78 L22 68 Z", fill: "#5e3f25", opacity: .85 }, g);
+      el("path", { d: "M90 33 L92 57 L83 80 L74 74 L82 56 L80 39 Z", fill: "#6d4a2c", opacity: .7 }, g);
+      el("path", { d: "M44 27 L49 41 L43 53 L50 66", fill: "none", stroke: "#3b2413", "stroke-width": 3.2, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
+      el("path", { d: "M49 41 L62 46 L70 42", fill: "none", stroke: "#3b2413", "stroke-width": 2.8, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
+      el("path", { d: "M24 58 L34 62 L37 72", fill: "none", stroke: "#3b2413", "stroke-width": 2.6, "stroke-linecap": "round", "stroke-linejoin": "round", opacity: .9 }, g);
+      el("circle", { cx: 68, cy: 60, r: 2.4, fill: "#5a3a20", opacity: .8 }, g);
+      el("circle", { cx: 30, cy: 50, r: 1.8, fill: "#5a3a20", opacity: .7 }, g);
       this.rockNodes.set(rc, g);
     }
   }
