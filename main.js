@@ -21,7 +21,7 @@ let DUGUM_N = 5;           // Kitap II "Düğüm": dugum.json yüklendiğinde b�
 const EXPERT_N = 100;      // "Yılan Ustası" (İlk Kıvrım bitince açılır, devamı değil)
 const BOOK_NAME = "İlk Kıvrım", DUGUM_NAME = "Düğüm", EXPERT_NAME = "Yılan Ustası";
 const DUGUM_COACH = {
-  1: "Şalterden geçen yılan kapıyı açıp kapatır. Öğreticide ilk çıkmaz ücretsiz geri alınır.",
+  1: "Şalterden geçen yılan kapıyı açıp kapatır.",
   11: "Alttaki destek çıkınca taş aşağı düşer. Taşa basılı tut, nereye düşeceğini gör. İlk çıkmaz ücretsiz.",
   21: "Kapalı kapı taşı tutar; kapı açılınca üstündeki taş aşağı düşer.",
 };

@@ -196,21 +196,56 @@ export class Board {
       this.rockNodes.set(rc, g);
     }
   }
-  animateRockDrops(drops, reduce) {
+  // v0.4.1: çıkan yılanın kuyruğu taşın iniş yolundaki kareleri terk edene kadar taş eski yerinde bekler,
+  // sonra boşluğa düşer (taş kayan yılanın içinden geçmez). ex: { id, ray } = çıkan yılan ve çıkış ışını.
+  rockDropDelays(drops, ex) {
+    const out = drops.map(() => 0);
+    if (!ex || ex.id == null) return out;
+    const L = this.L, w = L.w, a = L.arrows[ex.id];
+    if (!a) return out;
+    const ray = ex.ray || [];
+    const mir = new Map((L.floor || []).map(f => [f.cell, f.orient]));
+    const ctr = c => [(c % w) * S + S / 2, Math.floor(c / w) * S + S / 2];
+    const pts = a.cells.map(ctr);
+    const headIdx = pts.length - 1;
+    for (const c of ray) pts.push(ctr(c));
+    let dir = a.dir;
+    for (const c of ray) if (mir.has(c)) dir = MIR[mir.get(c)][dir];
+    const last = pts[pts.length - 1], [fx_, fy_] = V[dir];
+    const bodyLen = (a.cells.length - 1) * S;
+    pts.push([last[0] + fx_ * (bodyLen + 3 * S), last[1] + fy_ * (bodyLen + 3 * S)]);
+    const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const total = cum[cum.length - 1], headD = cum[headIdx];
+    const pathCells = a.cells.concat(ray);
+    const dur = Math.min(650, 380 + 11 * (ray.length + a.cells.length + 1)) * (Board.timeScale || 1);
+    drops.forEach((d, j) => {
+      const x = d.from % w; let far = -1;
+      for (let c = d.from; c <= d.to; c += w) { if (c % w !== x) break; const i = pathCells.lastIndexOf(c); if (i > far) far = i; }
+      if (far < 0) return;
+      const need = cum[far] + 0.85 * S;   // kuyruğun yuvarlak ucu da kareden çıksın
+      let e = (need + bodyLen - headD) / Math.max(1, total - headD);
+      e = Math.max(0, Math.min(1, e));
+      const k = e < 0.5 ? Math.sqrt(e / 2) : 1 - Math.sqrt((1 - e) / 2);
+      out[j] = Math.round(k * dur) + 30;
+    });
+    return out;
+  }
+  animateRockDrops(drops, reduce, ex) {
     if (!drops || !drops.length || reduce) return;
     const { w } = this.L;
-    for (const d of drops) {
+    const delays = ex ? this.rockDropDelays(drops, ex) : drops.map(() => 0);
+    drops.forEach((d, j) => {
       const node = this.rockNodes && this.rockNodes.get(d.to);
-      if (!node) continue;
+      if (!node) return;
       const y0 = (d.from / w) | 0, y1 = (d.to / w) | 0;
       const dy = (y1 - y0) * S;
-      if (dy <= 0) continue;
+      if (dy <= 0) return;
       const [x, y] = xy(d.to, w);
       node.animate([
         { transform: `translate(${x * S}px,${y * S - dy}px)` },
         { transform: `translate(${x * S}px,${y * S}px)` }
-      ], { duration: Math.min(340, 140 + (y1 - y0) * 45) * Board.timeScale, easing: "cubic-bezier(.22,.85,.35,1)" });
-    }
+      ], { duration: Math.min(340, 140 + (y1 - y0) * 45) * Board.timeScale, delay: delays[j] || 0, fill: "backwards", easing: "cubic-bezier(.22,.85,.35,1)" });
+    });
   }
   showRockPreview(pv) {
     if (!this.previewLayer) return;

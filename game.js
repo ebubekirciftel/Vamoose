@@ -445,7 +445,7 @@ export class Game {
       if (!this.board.animateExitPath(id, ex.cells, this.reduce)) this.board.animateExit(id, ex.cells.length, this.reduce);
       this.board.drawDugum(S);
       if (this.board.gatePassFx) this.board.gatePassFx(ex.cells, openGatesBefore, this.reduce);
-      if (res.drops.length) this.board.animateRockDrops(res.drops, this.reduce);
+      if (res.drops.length) this.board.animateRockDrops(res.drops, this.reduce, { id, ray: ex.cells });
       if (res.flipped.length) fx.unlock();
       fx.exit();
 
