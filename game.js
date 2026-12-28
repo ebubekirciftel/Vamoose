@@ -1,6 +1,6 @@
 // Oyun ekranı denetleyicisi: dokunma, animasyon, can/ipucu/geri al, süre, yakınlaştırma, mini harita (v0.3.0).
 import { prepare, newState, tap, undo, canUndo, restart, checkExit, freeArrows, heartsFor } from "./rules.js";
-import { prepareDugum, cloneState as dClone, checkExit as dCheckExit, applyMove as dApplyMove, detectStructuralDeadlock as dDeadlock, suggestHint as dSuggestHint, previewRockDrop } from "./dugum-engine.js";
+import { prepareDugum, cloneState as dClone, checkExit as dCheckExit, applyMove as dApplyMove, detectStructuralDeadlock as dDeadlock, suggestHint as dSuggestHint, previewRockDrop, detectDeadlockDeep, isSafeMove } from "./dugum-engine.js";
 import { Board } from "./board.js";
 import { fx } from "./fx.js";
 import { store } from "./store.js";
@@ -54,12 +54,14 @@ export class Game {
   start(spec) {
     this.spec = spec;
     this.active = true;
-    this.isDugum = spec.mode === "dugum";
+    this.isDugum = spec.mode === "dugum" || spec.mode === "usta2"; // Usta II (Makas) aynı motorla oynar
     this.D = this.isDugum ? prepareDugum(spec.dugumLevel) : null;
     this.DS = this.isDugum ? dClone(this.D.init) : null;
     this.dugumUndoStack = [];
     this.dugumDeadlock = null;
     this.dugumTutFreeUsed = false;
+    this.u2Solvable = true;   // Usta II: bölüm başı çözülebilir (üretici garantisi); riskli hamlelerden sonra derin denetim
+    this._deepTok = 0;
     this.endRockHold();
     this.P = prepare(spec.level);
     this.maxHearts = spec.hearts || heartsFor(spec.level);
@@ -325,6 +327,15 @@ export class Game {
     if (this.isDugum && this.D) {
       const hit = this.board.cellAt(clientX, clientY);
       if (hit && hit.cell >= 0) {
+        // Usta II: makas karesine dokununca şu anki ve sonraki yönü söyler
+        const sk = this.D.hasSw ? this.D.swAt[hit.cell] : -1;
+        if (sk >= 0) {
+          const sw = this.D.sw[sk], on = (this.DS.m >> sk) & 1;
+          const nm = { U: "yukarı", D: "aşağı", L: "sola", R: "sağa" };
+          this.board.pulseSwitch && this.board.pulseSwitch(sk);
+          this.toast(`Makas şimdi ${nm[on ? sw.b : sw.a]} · buradan geçen yılan çıkınca ${nm[on ? sw.a : sw.b]} döner`, "info", 2200);
+          return;
+        }
         const chG = this.D.gateCh[hit.cell];
         const chT = this.D.trigCh[hit.cell];
         if (chG >= 0 || chT >= 0) {
@@ -429,9 +440,11 @@ export class Game {
         alive: S.alive.slice(),
         aliveCount: S.aliveCount,
         moves: S.moves,
-        taps: S.taps
+        taps: S.taps,
+        u2s: this.u2Solvable
       };
       this.dugumUndoStack.push(snap);
+      const safeMove = D.hasSw ? isSafeMove(D, DS, id, ex) : true;
 
       const res = dApplyMove(D, DS, id);
       S.taps++; S.moves++;
@@ -442,11 +455,11 @@ export class Game {
       if (id === this.hintId) this.hintId = null;
       this.board.clearMarks(S);
       this.board.clearRockPreview();
-      if (!this.board.animateExitPath(id, ex.cells, this.reduce)) this.board.animateExit(id, ex.cells.length, this.reduce);
-      this.board.drawDugum(S);
+      if (!this.board.animateExitPath(id, ex.cells, this.reduce, ex.exitDir)) this.board.animateExit(id, ex.cells.length, this.reduce);
+      this.board.drawDugum(S, res.swFlipped && res.swFlipped.length ? { swFlip: res.swFlipped } : {});
       if (this.board.gatePassFx) this.board.gatePassFx(ex.cells, openGatesBefore, this.reduce);
       if (res.drops.length) this.board.animateRockDrops(res.drops, this.reduce, { id, ray: ex.cells });
-      if (res.flipped.length) fx.unlock();
+      if (res.flipped.length || (res.swFlipped && res.swFlipped.length)) fx.unlock();
       fx.exit();
 
       if (this.DS.aliveCount === 0) {
@@ -487,6 +500,8 @@ export class Game {
       } else {
         this.dugumDeadlock = null;
         $("g-toast").hidden = true;
+        // Usta II: makas/şalterden geçen ya da taş altındaki hamleden sonra durum hâlâ çözülebilir mi (animasyon sonrası)
+        if (D.hasSw && !(safeMove && this.u2Solvable === true)) this.scheduleDeepCheck();
       }
       this.hud();
       return;
@@ -511,7 +526,9 @@ export class Game {
     if (!this.reduce) this.wrap.animate([{ transform: "translateX(0)" }, { transform: "translateX(-3px)" }, { transform: "translateX(3px)" }, { transform: "translateX(-3px)" }, { transform: "translateX(0)" }], { duration: 240 });
     fx.bump();
     if (!lose && !S.tutorial && !S.noLose) fx.heart();
-    const msg = ex.reason === "gate" ? "Yol kapalı · kapalı kapı (önce şalterden geç)"
+    const msg = ex.reason === "loop" ? "Yol kapalı · makaslar yolu kendi içine döndürüyor"
+      : ex.reason === "self" && ex.sws && ex.sws.length ? "Yol kapalı · makas yılanı kendi gövdesine çeviriyor"
+      : ex.reason === "gate" ? "Yol kapalı · kapalı kapı (önce şalterden geç)"
       : ex.reason === "rock" ? "Yol kapalı · taş yolu kesiyor"
       : ex.reason === "self" ? "Yol kapalı · yılan kendi gövdesine çarpıyor"
       : "Yol kapalı · önündeki yılan parlıyor";
@@ -524,6 +541,27 @@ export class Game {
       setTimeout(() => { if (this.active && this.S.over === "lose") { $("g-nohearts").hidden = false; this.app.syncTrap && this.app.syncTrap(); } }, this.reduce ? 150 : 600);
       try { this.app.onLose && this.app.onLose(this.spec, { log: this.log.slice() }); } catch (e) { console.warn("kayıp kaydı yazılamadı", e); }
     }
+  }
+  // Usta II derin çıkmaz denetimi: kısa bütçeli çözücü. Süre dolarsa çıkmaz denmez (yanlış alarm yok).
+  scheduleDeepCheck() {
+    const tok = ++this._deepTok;
+    this.u2Solvable = null;
+    setTimeout(() => {
+      if (tok !== this._deepTok || !this.active || this.S.over || this.dugumDeadlock || !this.D || !this.D.hasSw) return;
+      const out = {};
+      const dl = detectDeadlockDeep(this.D, this.DS, 250, out);
+      if (tok !== this._deepTok) return;
+      if (dl) { this.u2Solvable = false; this.dugumDeadlock = dl; this.toast(dl.reason + " · Çıkmazdan dön veya Baştan", "bad", 3000); this.hud(); }
+      else this.u2Solvable = out.solved ? true : null;
+    }, this.reduce ? 60 : 480);
+  }
+  deadlockOf() {
+    const dl = dDeadlock(this.D, this.DS);
+    if (dl || !this.D.hasSw || this.u2Solvable === true) return dl;
+    const out = {};
+    const deep = detectDeadlockDeep(this.D, this.DS, 250, out);
+    this.u2Solvable = deep ? false : out.solved ? true : null;
+    return deep;
   }
   // İleride reklam / premium Geri Al kilidi için tek kontrol noktası
   canUseDugumUndo() {
@@ -541,7 +579,9 @@ export class Game {
     S.aliveCount = prev.aliveCount;
     S.moves = prev.moves;
     S.undos++;
-    this.dugumDeadlock = dDeadlock(this.D, this.DS);
+    this._deepTok++;
+    this.u2Solvable = prev.u2s === undefined ? true : prev.u2s;
+    this.dugumDeadlock = this.deadlockOf();
     this.log.push("B");
     this.board.marks = null;
     this.board.build(S);
@@ -638,6 +678,7 @@ export class Game {
       this.dugumUndoStack = [];
       this.dugumDeadlock = null;
       this.dugumTutFreeUsed = false;
+      this.u2Solvable = true; this._deepTok++;
       this.endRockHold();
     }
     this.log = [];

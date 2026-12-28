@@ -835,6 +835,12 @@ html[data-theme="siyah"] .gbtn-deadlock { border-color: rgba(194, 176, 134, .55)
 .dugum-switch.ch-pulse .ch-halo, .dugum-gate.ch-pulse .ch-halo {
   opacity: .95 !important;
 }
+/* v0.4.2 Usta II: makas dönüşü ve dokunma vurgusu */
+.makas-in.sw-flip { animation: swFlip 420ms ease-out 1; transform-box: fill-box; transform-origin: center; }
+.makas.sw-pulse .sw-halo { animation: swHalo 300ms ease-in-out 4 alternate; }
+@keyframes swFlip { 0% { transform: scale(1); } 35% { transform: scale(1.22); } 100% { transform: scale(1); } }
+@keyframes swHalo { from { opacity: 0; } to { opacity: .95; } }
+@media (prefers-reduced-motion: reduce) { .makas-in.sw-flip, .makas.sw-pulse .sw-halo { animation: none; } }
 @keyframes dugumChPulse {
   from { opacity: .62; }
   to { opacity: 1; }

@@ -174,6 +174,34 @@ export class Board {
       }
     });
 
+    // Usta II: Makas kareleri (kalın ok = şu anki yön, ince kesikli ok = sonraki yön)
+    const sws = this.L.dugum.switches || [];
+    if (sws.length) {
+      const mBits = state && state.dugum ? (state.dugum.m | 0) : sws.reduce((a, s, k) => a | (s.start ? 1 << k : 0), 0);
+      const flip = new Set(opts.swFlip || []);
+      const disc = this.siyah ? "#0c0c0c" : this.night ? "#26282e" : "#ffffff";
+      const rim = this.siyah ? "#d8d2c4" : this.night ? "#e7e5e4" : "#1e293b";
+      const on = this.siyah ? "#9be28f" : this.night ? "#5ee38a" : "#15803d";
+      const off = this.siyah ? "#8a857a" : this.night ? "#9ca3af" : "#64748b";
+      const ANG = { U: 0, R: 90, D: 180, L: 270 };
+      sws.forEach((sw, k) => {
+        const [x, y] = xy(sw.cell, w);
+        const act = (mBits >> k) & 1 ? sw.b : sw.a, nxt = (mBits >> k) & 1 ? sw.a : sw.b;
+        const hi = sw.cell === blkCell;
+        const g0 = el("g", { class: "makas", "data-sw": k, transform: `translate(${x * S},${y * S})` }, this.dugumLayer);
+        const g = el("g", { class: "makas-in" + (flip.has(k) ? " sw-flip" : "") }, g0);   // CSS dönüşümü iç grupta (dış grubun translate'ı bozulmasın)
+        el("rect", { class: "sw-halo", x: 1, y: 1, width: S - 2, height: S - 2, rx: 26, fill: "none", stroke: on, "stroke-width": 7, opacity: 0 }, g);
+        el("rect", { x: 5, y: 5, width: S - 10, height: S - 10, rx: 24, fill: disc, stroke: hi ? "var(--bad)" : rim, "stroke-width": hi ? 8 : 5 }, g);
+        const gn = el("g", { transform: `rotate(${ANG[nxt]} 50 50)` }, g);
+        el("path", { d: "M50 54 L50 30", stroke: off, "stroke-width": 6, "stroke-linecap": "round", "stroke-dasharray": "5 7" }, gn);
+        el("path", { d: "M50 13 L61 29 L39 29 Z", fill: "none", stroke: off, "stroke-width": 4.5, "stroke-linejoin": "round" }, gn);
+        const ga = el("g", { class: "sw-arrow", transform: `rotate(${ANG[act]} 50 50)` }, g);
+        el("path", { d: "M50 58 L50 30", stroke: on, "stroke-width": 13, "stroke-linecap": "round" }, ga);
+        el("path", { d: "M50 9 L67 33 L33 33 Z", fill: on, stroke: on, "stroke-width": 4, "stroke-linejoin": "round" }, ga);
+        el("circle", { cx: 50, cy: 50, r: 9, fill: rim }, g);
+      });
+    }
+
     // Düşen taşlar
     for (const rc of rocks) {
       const [x, y] = xy(rc, w);
@@ -374,6 +402,10 @@ export class Board {
     return g;
   }
   // Başarısız dokunuş: kırmızı noktalı ışın, engelleyen beyaz çerçeve + nabız, çarpan kırmızı çerçeve.
+  pulseSwitch(k) {
+    const n = this.dugumLayer && this.dugumLayer.querySelector(`.makas[data-sw="${k}"]`);
+    if (!n) return; n.classList.remove("sw-pulse"); void n.getBoundingClientRect(); n.classList.add("sw-pulse");
+  }
   markFail(id, blockedBy, rayCells, state) {
     this.clearMarks(state);
     const a = this.L.arrows[id], w = this.L.w;
@@ -429,7 +461,7 @@ export class Board {
   // Tüm çıkışlar (düz, kıvrık, aynalı): ok, gerçek bükülmüş yol boyunca kayar (aynaya kadar gider, 90° döner, devam eder).
   // Yılan gibi: gövde kafayı izler. Her karede yalnızca birkaç özniteliği günceller (12x12'de hafif).
   // Dönüş: ok yoldaysa true; ayna yoksa false (çağıran düz animasyonu kullanır).
-  animateExitPath(id, rayCells, reduce) {
+  animateExitPath(id, rayCells, reduce, exitDir) {
     const L = this.L, w = L.w, a = L.arrows[id];
     const mir = new Map((L.floor || []).map(f => [f.cell, f.orient]));
     if (reduce) return false;   // azaltılmış hareket: animateExit hızlı solma yapar
@@ -442,6 +474,7 @@ export class Board {
     for (const c of rayCells) pts.push(ctr(c));
     let dir = a.dir;
     for (const c of rayCells) if (mir.has(c)) dir = MIR[mir.get(c)][dir];
+    if (exitDir) dir = exitDir;   // Usta II: makaslarda dönen yolun son yönü
     const last = pts[pts.length - 1], [fx_, fy_] = V[dir];
     const bodyLen = (a.cells.length - 1) * S;
     pts.push([last[0] + fx_ * (bodyLen + 3 * S), last[1] + fy_ * (bodyLen + 3 * S)]);
