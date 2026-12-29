@@ -54,7 +54,7 @@ export class Game {
   start(spec) {
     this.spec = spec;
     this.active = true;
-    this.isDugum = spec.mode === "dugum" || spec.mode === "usta2"; // Usta II (Makas) aynı motorla oynar
+    this.isDugum = !!spec.dugumLevel || spec.mode === "dugum" || spec.mode === "usta2"; // Usta II, Efsane I ve Günlük aynı motorla oynar
     this.D = this.isDugum ? prepareDugum(spec.dugumLevel) : null;
     this.DS = this.isDugum ? dClone(this.D.init) : null;
     this.dugumUndoStack = [];
@@ -455,8 +455,11 @@ export class Game {
       if (id === this.hintId) this.hintId = null;
       this.board.clearMarks(S);
       this.board.clearRockPreview();
-      if (!this.board.animateExitPath(id, ex.cells, this.reduce, ex.exitDir)) this.board.animateExit(id, ex.cells.length, this.reduce);
+      // portaldan geçen yol tahtanın üstünden çizilmez: yılan kayıp gider, iki portal parlar
+      const viaPortal = !!(ex.ports && ex.ports.length);
+      if (viaPortal || !this.board.animateExitPath(id, ex.cells, this.reduce, ex.exitDir)) this.board.animateExit(id, ex.cells.length, this.reduce);
       this.board.drawDugum(S, res.swFlipped && res.swFlipped.length ? { swFlip: res.swFlipped } : {});
+      if (viaPortal && this.board.pulsePortals) this.board.pulsePortals(ex.ports, this.reduce);
       if (this.board.gatePassFx) this.board.gatePassFx(ex.cells, openGatesBefore, this.reduce);
       if (res.drops.length) this.board.animateRockDrops(res.drops, this.reduce, { id, ray: ex.cells });
       if (res.flipped.length || (res.swFlipped && res.swFlipped.length)) fx.unlock();
@@ -526,7 +529,8 @@ export class Game {
     if (!this.reduce) this.wrap.animate([{ transform: "translateX(0)" }, { transform: "translateX(-3px)" }, { transform: "translateX(3px)" }, { transform: "translateX(-3px)" }, { transform: "translateX(0)" }], { duration: 240 });
     fx.bump();
     if (!lose && !S.tutorial && !S.noLose) fx.heart();
-    const msg = ex.reason === "loop" ? "Yol kapalı · makaslar yolu kendi içine döndürüyor"
+    const msg = ex.reason === "loop" && ex.ports && ex.ports.length && !(ex.sws && ex.sws.length) ? "Yol kapalı · portallar yolu kendi içine döndürüyor"
+      : ex.reason === "loop" ? "Yol kapalı · makaslar yolu kendi içine döndürüyor"
       : ex.reason === "self" && ex.sws && ex.sws.length ? "Yol kapalı · makas yılanı kendi gövdesine çeviriyor"
       : ex.reason === "gate" ? "Yol kapalı · kapalı kapı (önce şalterden geç)"
       : ex.reason === "rock" ? "Yol kapalı · taş yolu kesiyor"
@@ -552,8 +556,27 @@ export class Game {
       const dl = detectDeadlockDeep(this.D, this.DS, 250, out);
       if (tok !== this._deepTok) return;
       if (dl) { this.u2Solvable = false; this.dugumDeadlock = dl; this.toast(dl.reason + " · Çıkmazdan dön veya Baştan", "bad", 3000); this.hud(); }
-      else this.u2Solvable = out.solved ? true : null;
+      else { this.u2Solvable = out.solved ? true : null; if (out.timedOut) this.deepWorkerCheck(tok); }
     }, this.reduce ? 60 : 480);
+  }
+  // v0.4.3: büyük karma tahtalarda 250 ms yetmeyebiliyor. İşçi aynı kesin çözücüyle 4 sn dener; yalnız kanıtlanmış çıkmazda uyarır
+  // (süre yine dolarsa sessiz kalır: yanlış alarm yok). Sonuç gelene kadar hamle yapılırsa (_deepTok değişir) sonuç atılır.
+  deepWorkerCheck(tok) {
+    try {
+      if (!this._dw) {
+        this._dw = new Worker(new URL("./deep-worker.js", import.meta.url), { type: "module" });
+        this._dw.onmessage = (e) => this.onDeepWorker(e.data);
+        this._dw.onerror = () => { try { this._dw.terminate(); } catch {} this._dw = null; this._dwLv = null; };
+      }
+      const lv = this.spec.dugumLevel, send = this._dwLv !== lv;
+      this._dwLv = lv;
+      this._dw.postMessage({ tok, level: send ? lv : null, st: dClone(this.DS), budget: 4000 });
+    } catch { this._dw = null; this._dwLv = null; }
+  }
+  onDeepWorker(m) {
+    if (!m || m.tok !== this._deepTok || !this.active || this.S.over || this.dugumDeadlock || !this.D || !this.D.hasSw) return;
+    if (m.dl) { this.u2Solvable = false; this.dugumDeadlock = m.dl; this.toast(m.dl.reason + " · Çıkmazdan dön veya Baştan", "bad", 3000); this.hud(); }
+    else if (m.solved) this.u2Solvable = true;
   }
   deadlockOf() {
     const dl = dDeadlock(this.D, this.DS);
@@ -593,8 +616,38 @@ export class Game {
 
   doDeadlockRevert() {
     if (!this.isDugum || this.S.over) return;
-    if (this.dugumUndoStack.length) this.doDugumUndo();
-    else this.doRestart(false);
+    if (!this.dugumUndoStack.length) { this.doRestart(false); return; }
+    // Çıkmaz uyarısından sonra hamle sürdüyse tek adım yetmez: son çözülebilir duruma kadar geri sar.
+    const S = this.S; let steps = 0;
+    while (this.dugumUndoStack.length) {
+      const prev = this.dugumUndoStack.pop(); steps++;
+      this.DS = dClone(prev.ds);
+      S.dugum = this.DS;
+      S.alive.set(prev.alive);
+      S.aliveCount = prev.aliveCount;
+      S.moves = prev.moves;
+      this._deepTok++;
+      this.u2Solvable = prev.u2s === undefined ? null : prev.u2s;
+      if (dDeadlock(this.D, this.DS)) continue;
+      if (this.D.hasSw && this.u2Solvable !== true) {
+        const out = {};
+        const deep = detectDeadlockDeep(this.D, this.DS, 250, out);
+        if (deep) { this.u2Solvable = false; continue; }
+        // süre dolduysa durum belirsiz: burada durma, geriye doğru kesin çözülebilir duruma kadar tara
+        if (out.timedOut || !out.solved) { this.u2Solvable = null; continue; }
+        this.u2Solvable = true;
+      }
+      break;
+    }
+    this.dugumDeadlock = this.deadlockOf();
+    S.undos++;
+    this.log.push("B");
+    this.board.marks = null;
+    this.board.build(S);
+    if (this.hintId != null && S.alive[this.hintId]) this.board.setHint(this.hintId, S);
+    fx.undo();
+    this.toast(steps > 1 ? steps + " hamle geri alındı · son çözülebilir duruma dönüldü" : "1 hamle geri alındı", "info", 1600);
+    this.hud();
   }
 
   doUndo() {

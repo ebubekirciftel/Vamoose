@@ -12,7 +12,15 @@
 //    yöne döner; yol kapalıysa (yılan, taş, kapalı kapı, döngü) hiçbir makas dönmez. Taş makas karesinde duramaz
 //    (makas zemin sayılır). Makassız bölümlerde (Kitap II) aşağıdaki özgün kod yolları aynen çalışır.
 
+//  - Portal (Efsane I, isteğe bağlı level.portals = [[a1, a2], ...], en fazla 4 çift): boş eş kareler. Çıkış yolu bir portal
+//    karesine basan yılan anında eşine ışınlanır ve aynı yönde devam eder. Aynı portala aynı yönde ikinci kez gelmek = döngü
+//    (kapalı). Portal karesinde yılan/taş/kapı/şalter/makas olmaz; taş portal karesinde duramaz ve içinden geçemez (zemin).
+//  - Bomba yılan (Efsane I, isteğe bağlı snake.timer = k): başka bir yılan her çıktığında kalan tüm bomba sayaçları 1 azalır;
+//    sayaç 0'a inince bomba yılan patlar (çıkmaz). Sayaç >= 1 iken bomba yılanın kendisi çıkarsa temizlenir.
+//    Sayaç durumdan türetilir: kalan = timer - (N - aliveCount). Geri alma / "Çıkmazdan dön" sayaçları kendiliğinden geri getirir.
+//  Portallı ya da bombalı bölümler makaslı (dinamik yol) kod yolunu kullanır (P.hasSw = true, makas listesi boş olabilir).
 export const DIRS = { U: [0, -1], D: [0, 1], L: [-1, 0], R: [1, 0] };
+const DI = { U: 0, R: 1, D: 2, L: 3 };
 
 export function cloneState(st) {
   return {
@@ -76,8 +84,18 @@ export function prepareDugum(level) {
     solution: Array.isArray(level.solution) ? level.solution.slice() : null
   };
   P.init = { alive: alive0, aliveCount: N, g: g0, rocks: rocks0.slice() };
-  P.hasSw = false;
-  if (Array.isArray(level.switches) && level.switches.length) prepareSwitches(P, level);
+  P.hasSw = false; P.portalTo = null; P.hasBomb = false; P.timer = null; P.bombIds = [];
+  const portals = Array.isArray(level.portals) ? level.portals : [];
+  if (portals.length) {
+    P.portals = portals.map(p => [p[0], p[1]]);
+    P.portalTo = new Int32Array(n).fill(-1); P.portalId = new Int16Array(n).fill(-1);
+    portals.forEach((p, k) => { P.portalTo[p[0]] = p[1]; P.portalTo[p[1]] = p[0]; P.portalId[p[0]] = 2 * k; P.portalId[p[1]] = 2 * k + 1; });
+  }
+  if (snakes.some(s => s.timer > 0)) {
+    P.hasBomb = true; P.timer = Int16Array.from(snakes, s => (s.timer > 0 ? s.timer : 0));
+    snakes.forEach((s, i) => { if (s.timer > 0) P.bombIds.push(i); });
+  }
+  if ((Array.isArray(level.switches) && level.switches.length) || P.portalTo || P.hasBomb) prepareSwitches(P, level);
   return P;
 }
 
@@ -131,8 +149,9 @@ export function settle(P, st) {
     for (let j = 0; j < cells.length; j++) snake[cells[j]] = 1;
   }
   const closedGate = c => P.gateCh[c] >= 0 && !(st.g & (1 << P.gateCh[c]));
-  const solid = c => snake[c] || closedGate(c) || P.trigCh[c] >= 0 || (P.hasSw && P.swAt[c] >= 0);
-  const noRest = c => P.gateCh[c] >= 0 || P.trigCh[c] >= 0 || (P.hasSw && P.swAt[c] >= 0);
+  const portal = c => P.portalTo !== null && P.portalTo !== undefined && P.portalTo[c] >= 0;
+  const solid = c => snake[c] || closedGate(c) || P.trigCh[c] >= 0 || (P.hasSw && P.swAt[c] >= 0) || portal(c);
+  const noRest = c => P.gateCh[c] >= 0 || P.trigCh[c] >= 0 || (P.hasSw && P.swAt[c] >= 0) || portal(c);
   const byCol = new Map();
   for (let j = 0; j < st.rocks.length; j++) {
     const r = st.rocks[j], x = r % w, y = (r / w) | 0;
@@ -225,6 +244,7 @@ export function previewRockDrop(P, st, rockCell) {
 //  3) pinned_rock: bir taş kalan bir yılanın çıkış yoluna oturmuş ve altında artık hiç yılan veya kapalı kapı yok (daha aşağı inemez).
 export function detectStructuralDeadlock(P, st) {
   if (st.aliveCount === 0) return null;
+  if (P.hasBomb) { const bd = bombDeadlock(P, st); if (bd) return bd; }
   if (P.hasSw) return detectSw(P, st);
   const occ = occArrays(P, st);
 
@@ -330,6 +350,7 @@ export function staticAudit(P) {
   for (let c = 0; c < P.n; c++) if (P.gateCh[c] >= 0 && (snakeCells.has(c) || P.trigCh[c] >= 0)) v.overlap++;
   for (let c = 0; c < P.n; c++) if (P.trigCh[c] >= 0 && snakeCells.has(c)) v.overlap++;
   if (P.hasSw) for (const s of P.sw) if (snakeCells.has(s.cell) || P.gateCh[s.cell] >= 0 || P.trigCh[s.cell] >= 0 || P.rocks0.includes(s.cell)) v.overlap++;
+  if (P.portalTo) for (const [a, b] of P.portals) for (const c of [a, b]) if (a === b || snakeCells.has(c) || P.gateCh[c] >= 0 || P.trigCh[c] >= 0 || P.swAt[c] >= 0 || P.rocks0.includes(c)) v.overlap++;
   return v;
 }
 
@@ -345,6 +366,7 @@ export function replaySolution(P, solution) {
     const ex = checkExit(P, cur, id);
     if (!ex.exits) return { ok: false, reason: "illegal_step_" + step + "_" + ex.reason, steps: step, maxMoved, badRest, gateOpenRockDrops };
     const r = applyMove(P, cur, id);
+    if (r.exploded && r.exploded.length) return { ok: false, reason: "bomb_step_" + step, steps: step, maxMoved, badRest, gateOpenRockDrops };
     if (r.moved > maxMoved) maxMoved = r.moved;
     badRest += r.badRest;
     for (const d of r.drops) {
@@ -385,7 +407,7 @@ export const OPP = { U: "D", D: "U", L: "R", R: "L" };
 export function swDir(P, st, k) { return ((st.m | 0) >> k) & 1 ? P.sw[k].b : P.sw[k].a; }
 
 function prepareSwitches(P, level) {
-  const sw = level.switches;
+  const sw = level.switches || [];
   P.hasSw = true;
   P.sw = sw.map(s => ({ cell: s.cell, a: s.a, b: s.b }));
   P.swAt = new Int16Array(P.n).fill(-1);
@@ -399,18 +421,19 @@ function prepareSwitches(P, level) {
   for (let i = 0; i < P.N; i++) {
     let swm = 0, trm = 0, steps = 0;
     const s = P.snakes[i], head = s.cells[s.cells.length - 1];
-    const walk = (x, y, d, seen) => {
+    const walk = (x, y, d, seen, ps = 0) => {
       for (;;) {
         if (++steps > 50000) return;
         const dv = DIRS[d]; x += dv[0]; y += dv[1];
         if (x < 0 || y < 0 || x >= P.w || y >= P.h) return;
         const c = y * P.w + x;
+        if (P.portalTo && P.portalTo[c] >= 0) { const pb = 1 << ((P.portalId[c] * 4 + DI[d]) & 31); if (ps & pb) return; ps |= pb; const pt = P.portalTo[c]; x = pt % P.w; y = (pt / P.w) | 0; continue; }
         if (P.trigCh[c] >= 0) trm |= 1 << P.trigCh[c];
         const k = P.swAt[c];
         if (k >= 0) {
           if (seen & (1 << k)) return;
           swm |= 1 << k; seen |= 1 << k;
-          walk(x, y, P.sw[k].a, seen);
+          walk(x, y, P.sw[k].a, seen, ps);
           d = P.sw[k].b;
         }
       }
@@ -428,25 +451,30 @@ function prepareSwitches(P, level) {
 // Dinamik çıkış yolu: makaslarda o anki yöne döner. Aynı makasa ikinci kez gelmek = döngü (kapalı).
 export function tracePath(P, st, i, occ) {
   const { w, h } = P, s = P.snakes[i], head = s.cells[s.cells.length - 1];
-  let x = head % w, y = (head / w) | 0, d = s.dir, seen = 0;
-  const cells = [], sws = [], trig = [];
+  let x = head % w, y = (head / w) | 0, d = s.dir, seen = 0, ps = 0;
+  const cells = [], sws = [], trig = [], ports = [];
   const m = st.m | 0;
   for (let guard = 0; guard < 4 * P.n; guard++) {
     const dv = DIRS[d]; x += dv[0]; y += dv[1];
-    if (x < 0 || y < 0 || x >= w || y >= h) return { exits: true, cells, sws, trig, exitDir: d };
+    if (x < 0 || y < 0 || x >= w || y >= h) return { exits: true, cells, sws, trig, ports, exitDir: d };
     const c = y * w + x; cells.push(c);
-    if (occ.snake[c]) return { exits: false, reason: P.snakeAt[c] === i ? "self" : "snake", blockedBy: c, blockerId: P.snakeAt[c], cells, sws, trig };
-    if (occ.rock[c]) return { exits: false, reason: "rock", blockedBy: c, cells, sws, trig };
+    if (P.portalTo && P.portalTo[c] >= 0) {
+      const pb = 1 << ((P.portalId[c] * 4 + DI[d]) & 31);
+      if (ps & pb) return { exits: false, reason: "loop", blockedBy: c, cells, sws, trig, ports };
+      ps |= pb; ports.push(P.portalId[c] >> 1); const pt = P.portalTo[c]; cells.push(pt); x = pt % w; y = (pt / w) | 0; continue;
+    }
+    if (occ.snake[c]) return { exits: false, reason: P.snakeAt[c] === i ? "self" : "snake", blockedBy: c, blockerId: P.snakeAt[c], cells, sws, trig, ports };
+    if (occ.rock[c]) return { exits: false, reason: "rock", blockedBy: c, cells, sws, trig, ports };
     const gc = P.gateCh[c];
-    if (gc >= 0 && !(st.g & (1 << gc))) return { exits: false, reason: "gate", blockedBy: c, gateChannel: gc, cells, sws, trig };
+    if (gc >= 0 && !(st.g & (1 << gc))) return { exits: false, reason: "gate", blockedBy: c, gateChannel: gc, cells, sws, trig, ports };
     if (P.trigCh[c] >= 0) trig.push(P.trigCh[c]);
     const k = P.swAt[c];
     if (k >= 0) {
-      if (seen & (1 << k)) return { exits: false, reason: "loop", blockedBy: c, cells, sws, trig };
+      if (seen & (1 << k)) return { exits: false, reason: "loop", blockedBy: c, cells, sws, trig, ports };
       seen |= 1 << k; sws.push(k); d = (m >> k) & 1 ? P.sw[k].b : P.sw[k].a;
     }
   }
-  return { exits: false, reason: "loop", blockedBy: -1, cells, sws, trig };
+  return { exits: false, reason: "loop", blockedBy: -1, cells, sws, trig, ports };
 }
 
 function applyMoveSw(P, st, i) {
@@ -473,7 +501,9 @@ function applyMoveSw(P, st, i) {
   }
   let moved = 0;
   for (let j = 0; j < s.drops.length; j++) if (s.drops[j] > 0) moved++;
-  return { next: { alive, aliveCount, g, rocks: s.rocks, m }, moved, drops, flipped, swFlipped, badRest: s.badRest, path: ex };
+  const exploded = [];
+  if (P.hasBomb) { const used = P.N - aliveCount; for (const b of P.bombIds) if (alive[b] && P.timer[b] - used <= 0) exploded.push(b); }
+  return { next: { alive, aliveCount, g, rocks: s.rocks, m }, moved, drops, flipped, swFlipped, badRest: s.badRest, path: ex, exploded };
 }
 
 // Makaslı çıkmaz tespiti (yanlış alarm yok):
@@ -504,7 +534,7 @@ function detectSw(P, st) {
         if (occ.rock[c]) { if (!rem) pinned[c] = 1; }
         else if (occ.snake[c]) rem = true;
         else if (P.gateCh[c] >= 0 && !(st.g & (1 << P.gateCh[c]))) rem = true;
-        else if (P.trigCh[c] >= 0 || P.swAt[c] >= 0) rem = false; // şalter ve makas kalıcı zemin
+        else if (P.trigCh[c] >= 0 || P.swAt[c] >= 0 || (P.portalTo && P.portalTo[c] >= 0)) rem = false; // şalter, makas ve portal kalıcı zemin
         else rem = true;
       }
     }
@@ -515,12 +545,13 @@ function detectSw(P, st) {
     const ownS = P.reachSwMask[i], ownT = P.reachTrigMask[i];
     let kinds = 0, steps = 0;
     const s = P.snakes[i], head = s.cells[s.cells.length - 1];
-    const walk = (x, y, d, seen, fixed) => {
+    const walk = (x, y, d, seen, fixed, ps = 0) => {
       for (;;) {
         if (++steps > 20000) return true; // emin değilsek çıkmaz deme
         const dv = DIRS[d]; x += dv[0]; y += dv[1];
         if (x < 0 || y < 0 || x >= P.w || y >= P.h) return true;
         const c = y * P.w + x;
+        if (P.portalTo && P.portalTo[c] >= 0) { const pb = 1 << ((P.portalId[c] * 4 + DI[d]) & 31); if (ps & pb) { kinds |= 8 | (fixed ? 1 : 0); return false; } ps |= pb; const pt = P.portalTo[c]; x = pt % P.w; y = (pt / P.w) | 0; continue; }
         if (occ.snake[c] && P.snakeAt[c] === i) { kinds |= 8 | (fixed ? 1 : 0); return false; }
         if (pinned[c]) { kinds |= 2 | (fixed ? 1 : 0); return false; }
         const gc = P.gateCh[c];
@@ -529,7 +560,7 @@ function detectSw(P, st) {
         if (k >= 0) {
           if (seen & (1 << k)) { kinds |= 8 | (fixed ? 1 : 0); return false; }
           seen |= 1 << k;
-          if (swCnt[k] - ((ownS >> k) & 1) > 0) { if (walk(x, y, P.sw[k].a, seen, fixed)) return true; d = P.sw[k].b; }
+          if (swCnt[k] - ((ownS >> k) & 1) > 0) { if (walk(x, y, P.sw[k].a, seen, fixed, ps)) return true; d = P.sw[k].b; }
           else { d = (m >> k) & 1 ? P.sw[k].b : P.sw[k].a; fixed = true; }
         }
       }
@@ -553,6 +584,126 @@ export function underRock(P, st, i) {
 }
 // Yılanın bir hücresinin hemen üstünde taş var mı (çıkarsa o taş hemen düşer)?
 function rockOnTop(P, i, occ) { const cs = P.snakes[i].cells; for (let j = 0; j < cs.length; j++) { const u = cs[j] - P.w; if (u >= 0 && occ.rock[u]) return true; } return false; }
+
+// ---- Kısmi sıra indirgemesi (stubborn set, yalnız makaslı bölümler) ----
+// Her düğümde yalnız birbirini etkileyebilen hamlelerden oluşan bir "inatçı küme" açılır. Kural: kümedeki açık hamleyi
+// etkileyebilecek (yolunu kapatabilecek: makas çevirme, kapı kapama, taş düşürme; ya da aynı sütunda taş oynatma)
+// her yılan kümeye girer; kapalı hamle için onu açabilecek her yılan (engelleyen yılan, yol önündeki makası çevirebilen,
+// taşı oynatabilen, kapıyı açabilen) kümeye girer. Bu, son durumların (kazanma dahil) erişilebilirliğini korur
+// (Valmari D0-D2): çözüm varsa indirgenmiş aramada da bulunur, tükenirse durum gerçekten çözülemez.
+function prepPOR(P) {
+  if (P._por) return P._por;
+  const { w, h, n, N } = P;
+  const reachersAt = Array.from({ length: n }, () => []);
+  const wild = [];
+  for (let i = 0; i < N; i++) {
+    const s = P.snakes[i], head = s.cells[s.cells.length - 1];
+    const seenC = new Uint8Array(n); let steps = 0, over = false;
+    const walk = (x, y, d, seen, ps = 0) => {
+      for (;;) {
+        if (++steps > 200000) { over = true; return; }
+        const dv = DIRS[d]; x += dv[0]; y += dv[1];
+        if (x < 0 || y < 0 || x >= w || y >= h) return;
+        const c = y * w + x;
+        if (!seenC[c]) { seenC[c] = 1; reachersAt[c].push(i); }
+        if (P.portalTo && P.portalTo[c] >= 0) { const pb = 1 << ((P.portalId[c] * 4 + DI[d]) & 31); if (ps & pb) return; ps |= pb; const pt = P.portalTo[c]; if (!seenC[pt]) { seenC[pt] = 1; reachersAt[pt].push(i); } x = pt % P.w; y = (pt / P.w) | 0; continue; }
+        const k = P.swAt[c];
+        if (k >= 0) {
+          if (seen & (1 << k)) return;
+          seen |= 1 << k;
+          walk(x, y, P.sw[k].a, seen, ps);
+          if (over) return;
+          d = P.sw[k].b;
+        }
+      }
+    };
+    walk(head % w, (head / w) | 0, s.dir, 0);
+    if (over) wild.push(i);
+  }
+  const nC = P.channels.length;
+  const trigSnakes = Array.from({ length: nC }, () => []);
+  for (let i = 0; i < N; i++) for (let k = 0; k < nC; k++) if (P.reachTrigMask[i] & (1 << k)) trigSnakes[k].push(i);
+  const gateCells = P.channels.map(ch => ch.gates.map(g => g.cell));
+  return (P._por = { reachersAt, wild, trigSnakes, gateCells });
+}
+
+// Dönüş: açılacak hamleler [{i, r}] (r = applyMove sonucu; taşı kapı/şalter karesine oturtan hamleler elenmiş).
+export function stubbornMoves(P, st, occ) {
+  const X = prepPOR(P), { w, h, N } = P;
+  occ = occ || occArrays(P, st);
+  const paths = new Array(N), legal = [];
+  for (let i = 0; i < N; i++) if (st.alive[i]) { const p = tracePath(P, st, i, occ); paths[i] = p; if (p.exits) legal.push(i); }
+  const res = new Map();
+  const enabled = [];
+  for (const i of legal) { const r = applyMove(P, st, i); res.set(i, r); if (!r.badRest) enabled.push(i); }
+  if (enabled.length <= 1) return enabled.map(i => ({ i, r: res.get(i) }));
+  // Taş bölgesi: her taşın altından ilk kalıcı zemine (şalter/makas karesi ya da alt kenar) kadar olan kareler;
+  // taş yalnız bu karelere inebilir (taşlar yalnız aşağı düşer, bölge zamanla yalnız küçülür).
+  const zone = new Uint8Array(P.n);
+  const zcols = new Set();
+  for (const r of st.rocks) {
+    const x = r % w; zcols.add(x);
+    for (let y = ((r / w) | 0) + 1; y < h; y++) { const c = y * w + x; if (P.trigCh[c] >= 0 || P.swAt[c] >= 0 || (P.portalTo && P.portalTo[c] >= 0)) break; zone[c] = 1; }
+  }
+  const movers = new Array(w);
+  // x sütununda bir taşı oynatabilecek yılanlar: bölgede gövdesi olan ya da bölgedeki bir kapıyı çevirebilen.
+  const colMovers = x => {
+    if (movers[x]) return movers[x];
+    const out = [];
+    if (zcols.has(x)) for (let y = 0; y < h; y++) {
+      const c = y * w + x; if (!zone[c]) continue;
+      const sid = P.snakeAt[c];
+      if (sid >= 0 && st.alive[sid]) out.push(sid);
+      const gc = P.gateCh[c];
+      if (gc >= 0) for (const j of X.trigSnakes[gc]) out.push(j);
+    }
+    return (movers[x] = out);
+  };
+  const underTop = c => zone[c] === 1;
+  const depsInto = (t, add) => {
+    const p = paths[t];
+    for (const j of X.wild) add(j);
+    if (p.exits) {
+      for (const k of p.sws) for (const j of P.swSnakes[k]) add(j);
+      const cols = new Set();
+      const tr = new Set(p.trig);
+      for (const k of tr) for (const g of X.gateCells[k]) { for (const j of X.reachersAt[g]) add(j); if (underTop(g)) cols.add(g % w); }
+      const cs = P.snakes[t].cells;
+      for (let q = 0; q < cs.length; q++) if (underTop(cs[q])) cols.add(cs[q] % w);
+      for (const c of p.cells) {
+        const gc = P.gateCh[c];
+        if (gc >= 0) for (const j of X.trigSnakes[gc]) add(j);
+        if (underTop(c)) for (const j of colMovers(c % w)) add(j);
+      }
+      for (const x of cols) for (const j of colMovers(x)) add(j);
+      // t'nin düşürdüğü taşların indiği kareler (sütun dışarıdan değişmedikçe aynı yere iner): oradan geçebilecek yılanlar
+      const rr = res.get(t);
+      if (rr) { for (const dd of rr.drops) for (const j of X.reachersAt[dd.to]) add(j); }
+      else for (const x of cols) for (let y = 0; y < h; y++) { const c = y * w + x; if (zone[c] || st.rocks.includes(c)) for (const j of X.reachersAt[c]) add(j); }
+    } else {
+      for (const k of p.sws) for (const j of P.swSnakes[k]) add(j);
+      if (p.reason === "snake") add(p.blockerId);
+      else if (p.reason === "rock") { for (const j of colMovers(p.blockedBy % w)) add(j); }
+      else if (p.reason === "gate") { for (const j of X.trigSnakes[p.gateChannel]) add(j); }
+    }
+  };
+  const enSet = new Uint8Array(N); for (const i of enabled) enSet[i] = 1;
+  let best = null, bestCnt = Infinity;
+  const inT = new Uint8Array(N);
+  for (const seed of enabled) {
+    inT.fill(0);
+    const work = [seed]; inT[seed] = 1;
+    let cnt = 1, mark = [seed];
+    const add = j => { if (!inT[j] && st.alive[j]) { inT[j] = 1; work.push(j); mark.push(j); if (enSet[j]) cnt++; } };
+    let abort = false;
+    while (work.length) { depsInto(work.pop(), add); if (cnt >= bestCnt) { abort = true; break; } }
+    if (abort) continue;
+    best = mark.filter(j => enSet[j]); bestCnt = cnt;
+    if (cnt === 1) break;
+  }
+  if (!best) best = enabled;
+  return best.map(i => ({ i, r: res.get(i) }));
+}
 // o.relaxed: taşlı bölümde "şimdi taş düşürmeyen" hamleleri de güvenli say (hızlı çözüm bulur, ama tükenmesi kanıt değildir).
 export function solveFrom(P, st0, o = {}) {
   const deadline = o.deadline || (Date.now() + (o.budgetMs || 1000));
@@ -561,7 +712,9 @@ export function solveFrom(P, st0, o = {}) {
   let nodes = 0;
   const stats = o.stats || {};
   // Güvenli kapanış: makas/şalterden geçmeyen ve taşla ilişkisi olmayan yılanlar yerinde (kopyasız) çıkarılır.
+  const useBP = P.hasBomb && !o.noBombPlan;
   const closure = (st0) => {
+    if (P.hasBomb && bombsAlive(P, st0)) return { st: st0, moves: [] }; // bomba varken her çıkış sayacı azaltır: güvenli hamle yok
     let st = null; const moves = [];
     const occ = occArrays(P, st0);
     for (;;) {
@@ -589,14 +742,35 @@ export function solveFrom(P, st0, o = {}) {
     if (memo.has(key)) return false;
     memo.add(key);
     if (detectStructuralDeadlock(P, st)) return false;
+    const bAlive = P.hasBomb ? bombsAlive(P, st) : 0;
+    if (bAlive && useBP) {
+      // Bomba bölgesi durağansa (yolları makas/şalter/kapı/taştan geçmiyor) kesin çözüm: önce bölge en erken-son-tarih
+      // sırasıyla boşaltılır, kalan tahta bombasız aranır (bölge çıkışları yalnız kare boşaltır, sıra kaybettirmez).
+      const bp = bombPlan(P, st);
+      if (bp.stat) {
+        if (!bp.ok) return false;
+        let cur = st, okp = true;
+        for (const id of bp.seq) { if (!checkExit(P, cur, id).exits) { okp = false; break; } const r = applyMove(P, cur, id); if (r.badRest || r.exploded.length) { okp = false; break; } cur = r.next; }
+        if (okp) {
+          const c = closure(cur), len = seq.length;
+          for (const q of bp.seq) seq.push(q); for (const q of c.moves) seq.push(q);
+          if (dfs(c.st)) return true;
+          seq.length = len; return false;
+        }
+      }
+    }
     const kids = [];
-    for (const i of legalMoves(P, st)) {
-      const r = applyMove(P, st, i);
+    const cand = P.hasSw && !o.noPOR && !bAlive ? stubbornMoves(P, st) : legalMoves(P, st).map(i => ({ i, r: applyMove(P, st, i) }));
+    const rel = bAlive ? bombRelevance(P, st) : null;
+    for (const { i, r } of cand) {
       if (r.badRest) continue;
+      if (r.exploded && r.exploded.length) continue;
       const c = closure(r.next);
-      kids.push({ i, st: c.st, moves: c.moves, score: c.st.aliveCount + (rng ? rng() * (o.noise || 0.5) : 0) });
+      const base = rel ? (rel.has(i) ? rel.get(i) : 50) : c.st.aliveCount;
+      kids.push({ i, st: c.st, moves: c.moves, score: base + (rng ? rng() * (o.noise || 0.5) : 0) });
     }
     kids.sort((a, b) => a.score - b.score);
+    if (stats.hist) { const kk = kids.length; stats.hist[kk] = (stats.hist[kk] || 0) + 1; }
     for (const k of kids) {
       const len = seq.length;
       seq.push(k.i); for (const q of k.moves) seq.push(q);
@@ -656,9 +830,12 @@ export function detectDeadlockDeep(P, st, budgetMs = 150, out = {}) {
   const s1 = {};
   let sol = null, timedOut = true;
   if (st.rocks.length) {
-    // taşlı: önce hızlı çözüm (yeniden başlatmalı), sonra kalan sürede kesin (kanıt verebilen) arama
-    sol = solveRestarts(P, st, { deadline: t0 + budgetMs * 0.5 });
-    if (!sol) { const s2 = {}; sol = solveFrom(P, st, { deadline: t0 + budgetMs, stats: s2 }); timedOut = !!s2.timedOut; }
+    // taşlı: önce kesin (kanıt verebilen, kısmi sıra indirgemeli) arama; süresi dolarsa kalan sürede yeniden başlatmalı hızlı çözüm.
+    // Çözüm bulunursa süre aşımı sayılmaz (eski sürümde timedOut çözüm bulunsa da true kalıyordu).
+    const s2 = {};
+    sol = solveFrom(P, st, { deadline: t0 + budgetMs * 0.7, stats: s2 });
+    if (!sol && s2.timedOut) sol = solveRestarts(P, st, { deadline: t0 + budgetMs });
+    timedOut = !sol && !!s2.timedOut;
   } else {
     sol = solveFrom(P, st, { budgetMs, stats: s1 }); timedOut = !!s1.timedOut;
   }
@@ -672,6 +849,109 @@ export function detectDeadlockDeep(P, st, budgetMs = 150, out = {}) {
 export function isSafeMove(P, st, i, ex) {
   ex = ex || checkExit(P, st, i);
   if (!ex.exits) return false;
+  if (P.hasBomb && bombsAlive(P, st)) return false; // bomba varken her çıkış sayaçları azaltır
   if (P.hasSw ? (ex.sws.length || ex.trig.length) : P.rayTrig[i].length) return false;
   return !(st.rocks.length && underRock(P, st, i));
+}
+
+// ======================= Bomba yılan (Efsane I) =======================
+export function bombsAlive(P, st) { if (!P.hasBomb) return 0; let k = 0; for (const b of P.bombIds) if (st.alive[b]) k++; return k; }
+// Bomba yılanın o anki sayacı (yılan çıkmışsa null).
+export function bombRem(P, st, i) { return P.hasBomb && P.timer[i] > 0 && st.alive[i] ? P.timer[i] - (P.N - st.aliveCount) : null; }
+
+// Yılanın engelleri yok sayılan tam çıkış yolu (portallar dahil). stat=false: yol makas/şalter/kapıdan ya da taş sütunundan geçiyor.
+function staticPath(P, st, i, rockTop) {
+  const { w, h } = P, s = P.snakes[i], head = s.cells[s.cells.length - 1];
+  let x = head % w, y = (head / w) | 0, d = s.dir, ps = 0; const cells = [];
+  for (let guard = 0; guard < 4 * P.n; guard++) {
+    const dv = DIRS[d]; x += dv[0]; y += dv[1];
+    if (x < 0 || y < 0 || x >= w || y >= h) return { exit: true, cells, stat: true };
+    const c = y * w + x;
+    if (P.portalTo && P.portalTo[c] >= 0) { const pb = 1 << ((P.portalId[c] * 4 + DI[d]) & 31); if (ps & pb) return { exit: false, cells, stat: true }; ps |= pb; const pt = P.portalTo[c]; x = pt % w; y = (pt / w) | 0; continue; }
+    if ((P.swAt && P.swAt[c] >= 0) || P.trigCh[c] >= 0 || P.gateCh[c] >= 0 || rockTop[x] <= y) return { exit: false, cells, stat: false };
+    if (P.snakeAt[c] === i) return { exit: false, cells, stat: true }; // kendi gövdesi: kalıcı engel
+    cells.push(c);
+  }
+  return { exit: false, cells, stat: true };
+}
+
+// Bomba bölgesi planı. Bölge S = kalan bombalar + çıkış yollarındaki yılanlar (geçişli). S durağansa (yollar ve gövdeler
+// makas/şalter/kapı/taş sütunu içermiyor) S'nin hamleleri yalnız birbirine bağlıdır, S dışını yalnız kare boşaltarak etkiler.
+// Birim süreli, öncüllü, son tarihli tek makine çizelgesi: değiştirilmiş son tarihlerle (d'(önce) <= d'(sonra) - 1)
+// en erken son tarih sırası en iyidir. Dönüş: { stat:false } | { stat:true, ok, seq }. ok=false kesin çıkmazdır.
+export function bombPlan(P, st) {
+  if (!P.hasBomb) return { stat: true, ok: true, seq: [] };
+  const rockTop = new Int16Array(P.w).fill(32767);
+  for (const r of st.rocks) { const x = r % P.w, y = (r / P.w) | 0; if (y < rockTop[x]) rockTop[x] = y; }
+  const used = P.N - st.aliveCount;
+  const preds = new Map(), queue = [];
+  for (const b of P.bombIds) if (st.alive[b]) { preds.set(b, null); queue.push(b); }
+  if (!queue.length) return { stat: true, ok: true, seq: [] };
+  while (queue.length) {
+    const i = queue.pop();
+    const cs = P.snakes[i].cells;
+    for (const c of cs) if (rockTop[c % P.w] < ((c / P.w) | 0)) return { stat: false };
+    const sp = staticPath(P, st, i, rockTop);
+    if (!sp.stat) return { stat: false };
+    if (!sp.exit) return { stat: true, ok: false, why: "dead_path", snake: i };
+    const pr = [];
+    for (const c of sp.cells) {
+      const j = P.snakeAt[c];
+      if (j >= 0 && j !== i && st.alive[j] && !pr.includes(j)) { pr.push(j); if (!preds.has(j)) { preds.set(j, null); queue.push(j); } }
+    }
+    preds.set(i, pr);
+  }
+  const ids = [...preds.keys()];
+  const succ = new Map(ids.map(i => [i, []]));
+  for (const i of ids) for (const j of preds.get(i)) succ.get(j).push(i);
+  const indeg = new Map(ids.map(i => [i, preds.get(i).length]));
+  const order = [], q = ids.filter(i => indeg.get(i) === 0);
+  while (q.length) { const i = q.pop(); order.push(i); for (const k of succ.get(i)) { indeg.set(k, indeg.get(k) - 1); if (indeg.get(k) === 0) q.push(k); } }
+  if (order.length !== ids.length) return { stat: true, ok: false, why: "cycle" };
+  const dl = new Map();
+  for (let t = order.length - 1; t >= 0; t--) {
+    const i = order[t]; let d = P.timer[i] > 0 ? P.timer[i] - used : 1e9;
+    for (const k of succ.get(i)) d = Math.min(d, dl.get(k) - 1);
+    dl.set(i, d);
+  }
+  const topo = new Map(order.map((i, t) => [i, t]));
+  const seq = ids.slice().sort((a, b) => (dl.get(a) - dl.get(b)) || (topo.get(a) - topo.get(b)));
+  for (let t = 0; t < seq.length; t++) if (t + 1 > dl.get(seq[t])) return { stat: true, ok: false, why: "late", snake: seq[t], seq };
+  return { stat: true, ok: true, seq };
+}
+
+// Bomba çıkmazları (yanlış alarm yok): sayaç bitti; sayaç sayımı yetmiyor; durağan bölgede zamanında boşaltılamıyor.
+function bombDeadlock(P, st) {
+  const used = P.N - st.aliveCount, rems = [];
+  for (const b of P.bombIds) if (st.alive[b]) {
+    const r = P.timer[b] - used;
+    if (r <= 0) return { kind: "bomb", snake: b, reason: "Çıkmaz: bomba yılanın sayacı bitti" };
+    rems.push(r);
+  }
+  if (!rems.length) return null;
+  rems.sort((a, b) => a - b);
+  for (let k = 0; k < rems.length; k++) if (rems[k] < k + 1) return { kind: "bomb_time", reason: "Çıkmaz: bomba yılanlar artık zamanında çıkarılamaz" };
+  const bp = bombPlan(P, st);
+  if (bp.stat && !bp.ok) return { kind: "bomb_time", snake: bp.snake, reason: "Çıkmaz: bomba yılanlar artık zamanında çıkarılamaz" };
+  return null;
+}
+
+// Durağan olmayan bomba bölgesinde arama sırası: bombalar önce, sonra bombaların yolunu tıkayan yılanlar (zincir derinliğiyle).
+function bombRelevance(P, st) {
+  const occ = occArrays(P, st), rel = new Map();
+  let fr = [];
+  for (const b of P.bombIds) if (st.alive[b]) { rel.set(b, 0); fr.push(b); }
+  for (let depth = 1; depth <= 8 && fr.length; depth++) {
+    const nf = [];
+    for (const i of fr) { const p = tracePath(P, st, i, occ); if (!p.exits && p.reason === "snake" && !rel.has(p.blockerId)) { rel.set(p.blockerId, depth); nf.push(p.blockerId); } }
+    fr = nf;
+  }
+  return rel;
+}
+
+// Çözümde her portal çiftinin kaç kez kullanıldığı (null: çözüm geçersiz).
+export function portalUse(P, sol) {
+  const f = new Array(P.portals ? P.portals.length : 0).fill(0); let st = cloneState(P.init);
+  for (const id of sol) { const ex = checkExit(P, st, id); if (!ex.exits) return null; for (const k of new Set(ex.ports || [])) f[k]++; const r = applyMove(P, st, id); if (r.exploded && r.exploded.length) return null; st = r.next; }
+  return st.aliveCount === 0 ? f : null;
 }

@@ -84,6 +84,7 @@ export class Board {
     this.dugumLayer = el("g", { class: "dugum-layer" }, svg);
     this.rayLayer = el("g", {}, svg);
     this.arrowLayer = el("g", {}, svg);
+    this.bombLayer = el("g", { class: "bomb-layer", "pointer-events": "none" }, svg);
     this.rockLayer = el("g", { class: "rock-layer" }, svg);
     this.previewLayer = el("g", { class: "preview-layer" }, svg);
     this.topLayer = el("g", {}, svg);
@@ -202,6 +203,25 @@ export class Board {
       });
     }
 
+    // Efsane I: portal çiftleri (aynı renk halka + aynı harf; renk körü oyuncu harften eşleştirir)
+    const ports = this.L.dugum.portals || [];
+    if (ports.length) {
+      const PC = this.siyah ? ["#5eead4", "#fdba74", "#f9a8d4", "#c4b5fd"] : this.night ? ["#2dd4bf", "#fb923c", "#f472b6", "#a78bfa"] : ["#0d9488", "#ea580c", "#db2777", "#7c3aed"];
+      ports.forEach((pr, k) => {
+        const col = PC[k % PC.length];
+        for (const c of pr) {
+          const [x, y] = xy(c, w);
+          const g = el("g", { class: "portal", "data-portal": k, "data-cell": c, transform: `translate(${x * S},${y * S})` }, this.dugumLayer);
+          el("circle", { cx: 50, cy: 50, r: 40, fill: col, opacity: .16 }, g);
+          el("circle", { class: "portal-ring", cx: 50, cy: 50, r: 39, fill: "none", stroke: col, "stroke-width": 7 }, g);
+          el("circle", { cx: 50, cy: 50, r: 27, fill: "none", stroke: col, "stroke-width": 3.5, "stroke-dasharray": "7 6", opacity: .75 }, g);
+          const t = el("text", { x: 50, y: 52, "text-anchor": "middle", "dominant-baseline": "central", "font-size": 36, "font-weight": 800, fill: col }, g);
+          t.textContent = "ABCD"[k % 4];
+        }
+      });
+    }
+    this.drawBombs(state);
+
     // Düşen taşlar
     for (const rc of rocks) {
       const [x, y] = xy(rc, w);
@@ -223,6 +243,32 @@ export class Board {
       el("circle", { cx: 30, cy: 50, r: 1.8, fill: "#5a3a20", opacity: .7 }, g);
       this.rockNodes.set(rc, g);
     }
+  }
+  // Efsane I: bomba yılan sayacı (kalan = timer - çıkan yılan sayısı; durumdan türetildiği için Geri al / Çıkmazdan dön birebir geri getirir).
+  // Rozet başın arkasındaki karede durur (baş ve gözler görünür kalır); 3 ve altı kırmızı uyarı.
+  drawBombs(state) {
+    if (!this.bombLayer) return;
+    this.bombLayer.textContent = "";
+    const A = this.L.arrows, N = A.length;
+    const ds = state && state.dugum ? state.dugum : null;
+    const gone = ds ? N - ds.aliveCount : 0;
+    for (const a of A) {
+      if (!(a.timer > 0)) continue;
+      if (ds && !ds.alive[a.id]) continue;
+      const rem = a.timer - gone;
+      const c = a.cells[Math.max(0, a.cells.length - 2)];
+      const [x, y] = xy(c, this.L.w);
+      const warn = rem <= 3;
+      const g = el("g", { class: "bomb-badge" + (warn ? " warn" : "") + (rem <= 0 ? " dead" : ""), "data-bomb": a.id, transform: `translate(${x * S + 50},${y * S + 50})` }, this.bombLayer);
+      el("path", { d: "M16 -22 Q24 -36 36 -34", stroke: "#fbbf24", "stroke-width": 6, fill: "none", "stroke-linecap": "round" }, g);
+      el("circle", { class: "bomb-disc", cx: 0, cy: 0, r: 30, fill: warn ? "#dc2626" : "#111827", stroke: "#ffffff", "stroke-width": 5 }, g);
+      const t = el("text", { x: 0, y: 2, "text-anchor": "middle", "dominant-baseline": "central", "font-size": 34, "font-weight": 900, fill: "#ffffff" }, g);
+      t.textContent = String(Math.max(0, rem));
+    }
+  }
+  pulsePortals(pairs, reduce) {
+    if (reduce || !this.dugumLayer) return;
+    for (const k of new Set(pairs)) this.dugumLayer.querySelectorAll(`.portal[data-portal="${k}"]`).forEach(g => { g.classList.remove("pulse"); void g.getBBox; g.classList.add("pulse"); setTimeout(() => g.classList.remove("pulse"), 700); });
   }
   // v0.4.1: çıkan yılanın kuyruğu taşın iniş yolundaki kareleri terk edene kadar taş eski yerinde bekler,
   // sonra boşluğa düşer (taş kayan yılanın içinden geçmez). ex: { id, ray } = çıkan yılan ve çıkış ışını.
@@ -608,7 +654,8 @@ export class Board {
   unitsPerPx() { const m = this.svg.getScreenCTM(); return m ? 1 / m.a : 1; }
   // Tahtayı kutuya sığdır
   fit(box) {
-    const bw = box.clientWidth, bh = box.clientHeight;
+    const vw0 = (document.documentElement && document.documentElement.clientWidth) || window.innerWidth || 0;
+    const bw = vw0 ? Math.min(box.clientWidth, vw0 - 4) : box.clientWidth, bh = box.clientHeight;
     const PAD = this.pad, vw = this.L.w * S + 2 * PAD, vh = this.L.h * S + 2 * PAD;
     const k = Math.min(bw / vw, bh / vh);
     this.svg.style.width = Math.floor(vw * k) + "px";
