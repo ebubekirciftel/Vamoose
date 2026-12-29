@@ -10,4 +10,4 @@ export const CONFIG = {
   YAKINDA: [],
 };
 // Test için tüm kitaplar ve bölümler açık. Yayında false yap.
-export const UNLOCK_ALL = false;
+export const UNLOCK_ALL = true;
