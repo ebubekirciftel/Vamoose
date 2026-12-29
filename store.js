@@ -11,9 +11,9 @@ const arr = (v, f, max = 1000) => (Array.isArray(v) ? v.filter(f).slice(-max) : 
 const objOf = (v, f) => { const o = {}; if (isObj(v)) for (const k of Object.keys(v)) { const r = f(v[k], k); if (r != null) o[k] = r; } return o; };
 
 const DEF = {
-  save: { schema: 3, hints: 3, flawlessProgress: 0, flawless: [], records: {}, maxLevel: 0, expertMax: 0, dugumMax: 0, usta2Max: 0, name: "", skipped: [], losses: {}, lastTitle: "" },
+  save: { schema: 4, hints: 3, flawlessProgress: 0, flawless: [], records: {}, maxLevel: 0, expertMax: 0, dugumMax: 0, usta2Max: 0, efsaneMax: 0, name: "", skipped: [], losses: {}, lastTitle: "" },
   daily: { schema: 3, lastWinDay: null, streak: 0, best: 0, results: {}, wins: [] },
-  settings: { schema: 2, sound: true, haptics: true, reduceMotion: false, colorblind: false, eyes: true, theme: "normal" },
+  settings: { schema: 2, sound: true, haptics: true, reduceMotion: false, colorblind: false, eyes: true, theme: "normal", lang: "" },
   custom: [],
   stats: { schema: 2, shares: 0, challengesOpened: 0, linksBroken: 0, creatorOpens: 0, creatorShares: 0, randomFills: 0, opened: [], firstOpen: 0, standaloneSeen: false },
   levels: {},           // bölüm başına: { w, l, s, t, h, hi, u, sk } (kazanma, kayıp, en iyi sn, son sn, harcanan can, ipucu, geri al, atlama)
@@ -24,18 +24,26 @@ const DEF = {
 };
 
 const REC = (r) => isObj(r) ? { stars: int(r.stars, 0, 0, 3), heartsSpent: int(r.heartsSpent, 0, 0, 99), moves: int(r.moves, 0, 0, 9999), sec: int(r.sec, 0, 0, 359999), ...(isObj(r.last) ? { last: { misses: int(r.last.misses, 0, 0, 9999), undos: int(r.last.undos, 0, 0, 9999), hints: int(r.last.hints, 0, 0, 99), sec: int(r.last.sec, 0, 0, 359999) } } : {}) } : null;
+// v0.4.3: Kitap I ve Yılan Ustası I 100 -> 50 bölüm. Eski bölüm numarası -> yeni (listede yoksa bölüm çıkarıldı).
+const KEEP_B = [1,2,3,7,9,10,12,15,16,19,20,23,25,27,29,30,33,35,36,38,40,42,44,47,49,50,54,55,58,60,61,64,65,67,69,72,74,75,78,79,82,84,86,87,90,92,94,96,99,100];
+const KEEP_X = [2,4,5,8,9,11,13,15,18,19,21,24,25,27,30,31,34,36,37,39,42,43,46,47,49,52,54,56,58,60,62,63,66,67,69,71,74,75,78,80,82,84,85,87,89,91,94,95,97,100];
+const newN = (keep, n) => keep.indexOf(n) + 1;
+const progN = (keep, max) => keep.filter(n => n <= max).length;
 const SANE = {
   save(v) {
     const o = isObj(v) ? v : {};
     const old = int(o.schema, 0) < 3;      // v0.3.0: kitap baştan üretildi (100 bölüm). Açılan seviye korunur, eski B rekorları silinir.
     const records = objOf(o.records, REC);
     if (old) for (const k of Object.keys(records)) if (/^B\d+$/.test(k)) delete records[k];
+    const pre4 = !old && int(o.schema, 0) < 4;
+    if (pre4) for (const [k, r] of Object.entries({ ...records })) { const m = /^(B|X)(\d+)$/.exec(k); if (!m) continue; delete records[k]; const nn = newN(m[1] === "B" ? KEEP_B : KEEP_X, +m[2]); if (nn) records[m[1] + nn] = r; }
+    const remapList = (a) => pre4 ? a.map(n => newN(KEEP_B, n)).filter(n => n > 0) : a;
     return {
-      schema: 3, hints: int(o.hints, 3, 0, 99), flawlessProgress: int(o.flawlessProgress, 0, 0, 9999),
-      flawless: old ? [] : arr(o.flawless, x => Number.isInteger(x) && x > 0, 500), records,
-      maxLevel: int(o.maxLevel, 0, 0, 100), expertMax: int(o.expertMax, 0, 0, 100), dugumMax: int(o.dugumMax, 0, 0, 100), usta2Max: int(o.usta2Max, 0, 0, 100), name: str(o.name, "", 12),
-      skipped: old ? [] : arr(o.skipped, x => Number.isInteger(x) && x > 0, 500),
-      losses: old ? {} : objOf(o.losses, x => (typeof x === "number" && x >= 0 ? Math.round(x) : null)), lastTitle: str(o.lastTitle, "", 20),
+      schema: 4, hints: int(o.hints, 3, 0, 99), flawlessProgress: int(o.flawlessProgress, 0, 0, 9999),
+      flawless: old ? [] : remapList(arr(o.flawless, x => Number.isInteger(x) && x > 0, 500)), records,
+      maxLevel: pre4 ? progN(KEEP_B, int(o.maxLevel, 0, 0, 100)) : int(o.maxLevel, 0, 0, 100), expertMax: pre4 ? progN(KEEP_X, int(o.expertMax, 0, 0, 100)) : int(o.expertMax, 0, 0, 100), efsaneMax: int(o.efsaneMax, 0, 0, 100), dugumMax: int(o.dugumMax, 0, 0, 100), usta2Max: int(o.usta2Max, 0, 0, 100), name: str(o.name, "", 12),
+      skipped: old ? [] : remapList(arr(o.skipped, x => Number.isInteger(x) && x > 0, 500)),
+      losses: old || pre4 ? {} : objOf(o.losses, x => (typeof x === "number" && x >= 0 ? Math.round(x) : null)), lastTitle: str(o.lastTitle, "", 20),
     };
   },
   daily(v) {
@@ -55,7 +63,8 @@ const SANE = {
   settings(v) {
     const o = isObj(v) ? v : {}, d = DEF.settings;
     return { schema: 2, sound: bool(o.sound, d.sound), haptics: bool(o.haptics, d.haptics), reduceMotion: bool(o.reduceMotion, d.reduceMotion), colorblind: bool(o.colorblind, d.colorblind), eyes: true,
-      theme: ["normal", "night", "siyah", "system"].includes(o.theme) ? o.theme : d.theme };
+      theme: ["normal", "night", "siyah", "system"].includes(o.theme) ? o.theme : d.theme,
+      lang: ["tr", "en", "es", "pt", "de", "fr"].includes(o.lang) ? o.lang : "" };
   },
   custom(v) {
     return arr(v, x => isObj(x) && typeof x.payload === "string" && x.payload.length > 4, 50).map(x => ({ id: str(x.id, "x"), payload: x.payload, title: str(x.title, "", 20),

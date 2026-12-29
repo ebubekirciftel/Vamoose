@@ -904,3 +904,12 @@ html[data-theme="black"] .pillar, html[data-theme="siyah"] .pillar { background:
   .home-top .logo-btn .mascot { width: 32px; height: 32px; }
   .home-top .icon-btn { width: 40px; height: 40px; }
 }
+
+/* v0.4.3 Efsane I: portal ve bomba yılan */
+.portal.pulse .portal-ring { animation: portalpulse .7s ease-out; transform-origin: 50px 50px; transform-box: view-box; }
+@keyframes portalpulse { 0% { stroke-width: 7; opacity: 1; } 50% { stroke-width: 14; opacity: .6; } 100% { stroke-width: 7; opacity: 1; } }
+.bomb-badge text { font-family: "Noto Sans Mono", ui-monospace, monospace; }
+.bomb-badge.warn .bomb-disc { animation: bombwarn 1s ease-in-out infinite; }
+@keyframes bombwarn { 0%, 100% { fill: #dc2626; } 50% { fill: #f87171; } }
+html.reduce-motion .bomb-badge.warn .bomb-disc, html.reduce-motion .portal.pulse .portal-ring { animation: none; }
+.seg-lang { grid-template-columns: repeat(3, 1fr); }

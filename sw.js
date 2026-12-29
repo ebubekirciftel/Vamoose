@@ -2,9 +2,9 @@
 // v0.3.0: pack.js + expert.json eklendi. VERSION derlemede sürüm + içerik karmasıyla yazılır; dosyalar HTTP önbelleğini atlayarak indirilir
 // (cache:"reload"), böylece GitHub Pages'in max-age=600'ü eski dosyayı yeni önbelleğe sokamaz.
 // Yeni sürüm bekler; uygulamadaki "Yeni sürüm var" düğmesi skipWaiting gönderir.
-const VERSION = "vamoose-v0.4.2-v042a1";
+const VERSION = "vamoose-v0.4.3-v043a1";
 const FILES = ["./", "index.html", "style.css", "main.js", "game.js", "board.js", "creator.js", "minimap-toggle.js", "share.js", "store.js", "fx.js", "config.js",
-  "levels.json", "dailies.json", "dugum.json", "usta2.json", "dugum-engine.js", "manifest.webmanifest", "NotoSans-VF.woff2", "NotoSansMono-VF.woff2",
+  "levels.json", "gunluk.json", "dugum.json", "usta2.json", "efsane1.json", "i18n.js", "deep-worker.js", "i18n-en.json", "i18n-es.json", "i18n-pt.json", "i18n-de.json", "i18n-fr.json", "dugum-engine.js", "manifest.webmanifest", "NotoSans-VF.woff2", "NotoSansMono-VF.woff2",
   "icon-192.png", "icon-512.png", "icon-maskable.png", "apple-touch-icon.png", "favicon.png",
   "pack.js", "expert.json", "rules.js", "solver.js", "solver-worker.js", "verify.js", "codec.js", "generator.js", "daily.js", "calibrate.js", "metrics.js", "bigfill.js", "fill-worker.js", "gen.js", "think.js", "bank.js", "creator-rules.js"];
 self.addEventListener("install", (e) => {
