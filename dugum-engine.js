@@ -955,3 +955,83 @@ export function portalUse(P, sol) {
   for (const id of sol) { const ex = checkExit(P, st, id); if (!ex.exits) return null; for (const k of new Set(ex.ports || [])) f[k]++; const r = applyMove(P, st, id); if (r.exploded && r.exploded.length) return null; st = r.next; }
   return st.aliveCount === 0 ? f : null;
 }
+
+// v0.4.4: parçalı (duraklatılabilir) kesin derin arama. solveFrom ile aynı kurallar, aynı sıra; yalnız süre sınırı yok ve
+// dilimler hâlinde ilerler (işçi dilimler arasında iptal/duraklat mesajını alabilir). Arama süre dolmadan tükenirse
+// durum gerçekten çözülemez; çözüm bulunursa çözülebilir. Kanıt olmadan hiçbir sonuç dönmez.
+export function createDeepSearch(P, st0) {
+  const memo = new Set();
+  let sliceEnd = 0, nodes = 0, done = false, result = null;
+  const PAUSE = { pause: true };
+  const closure = (s0) => {
+    if (P.hasBomb && bombsAlive(P, s0)) return { st: s0 };
+    let st = null;
+    const occ = occArrays(P, s0);
+    for (;;) {
+      let prog = false;
+      const cur = st || s0;
+      for (let i = 0; i < P.N; i++) {
+        if (!cur.alive[i]) continue;
+        if (!P.hasSw && P.rayTrig[i].length) continue;
+        const ex = checkExit(P, cur, i, occ);
+        if (!ex.exits) continue;
+        if (P.hasSw && (ex.sws.length || ex.trig.length)) continue;
+        if (cur.rocks.length && underRock(P, cur, i)) continue;
+        if (!st) st = cloneState(s0);
+        st.alive[i] = 0; st.aliveCount--; prog = true;
+        const cs = P.snakes[i].cells; for (let j = 0; j < cs.length; j++) occ.snake[cs[j]] = 0;
+      }
+      if (!prog) return { st: st || s0 };
+    }
+  };
+  function* dfs(st) {
+    if (st.aliveCount === 0) return true;
+    if ((++nodes & 63) === 0 && Date.now() > sliceEnd) yield PAUSE;
+    const key = stateKey(st);
+    if (memo.has(key)) return false;
+    memo.add(key);
+    if (detectStructuralDeadlock(P, st)) return false;
+    const bAlive = P.hasBomb ? bombsAlive(P, st) : 0;
+    if (bAlive) {
+      const bp = bombPlan(P, st);
+      if (bp.stat) {
+        if (!bp.ok) return false;
+        let cur = st, okp = true;
+        for (const id of bp.seq) { if (!checkExit(P, cur, id).exits) { okp = false; break; } const r = applyMove(P, cur, id); if (r.badRest || r.exploded.length) { okp = false; break; } cur = r.next; }
+        if (okp) {
+          const c = closure(cur);
+          return yield* dfs(c.st);
+        }
+      }
+    }
+    const kids = [];
+    const cand = P.hasSw && !bAlive ? stubbornMoves(P, st) : legalMoves(P, st).map(i => ({ i, r: applyMove(P, st, i) }));
+    const rel = bAlive ? bombRelevance(P, st) : null;
+    for (const { i, r } of cand) {
+      if (r.badRest) continue;
+      if (r.exploded && r.exploded.length) continue;
+      const c = closure(r.next);
+      kids.push({ st: c.st, score: rel ? (rel.has(i) ? rel.get(i) : 50) : c.st.aliveCount });
+    }
+    kids.sort((a, b) => a.score - b.score);
+    for (const k of kids) if (yield* dfs(k.st)) return true;
+    return false;
+  }
+  const structural = detectStructuralDeadlock(P, st0);
+  let gen = null;
+  if (structural || !P.hasSw || st0.aliveCount === 0) { done = true; result = structural ? "dead" : "solved"; }
+  else gen = dfs(closure(cloneState(st0)).st);
+  return {
+    get nodes() { return nodes; },
+    // sliceMs kadar ilerler. Dönüş: "dead" | "solved" | null (henüz kanıt yok, sonra devam).
+    step(sliceMs) {
+      if (done) return result;
+      sliceEnd = Date.now() + sliceMs;
+      for (;;) {
+        const r = gen.next();
+        if (r.done) { done = true; result = r.value ? "solved" : "dead"; gen = null; return result; }
+        if (Date.now() > sliceEnd) return null;
+      }
+    },
+  };
+}

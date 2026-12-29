@@ -3,7 +3,6 @@
 import { solve, limitsFor } from "./solver.js";
 import { rate } from "./calibrate.js";
 import { thinkRating } from "./think.js";
-import { bookWarnings } from "./creator-rules.js";
 
 if (typeof self !== "undefined" && typeof window === "undefined" && typeof self.postMessage === "function") {
   self.onmessage = (e) => {
@@ -14,8 +13,6 @@ if (typeof self !== "undefined" && typeof window === "undefined" && typeof self.
       try { const t = thinkRating(level); r.difficulty = t.label ? { label: t.label, score: t.score, level: t.level, thinkIndex: t.metrics && t.metrics.thinkIndex } : rate(level); }
       catch { r.difficulty = rate(level); }
     }
-    // kitap kuralı uyarıları (seri/kuyruk dahil) Worker'da hesaplanır: ana iş parçacığı yavaşlamaz
-    try { r.warnings = bookWarnings(level, { deep: r.status === "solvable" }); } catch { r.warnings = null; }
     self.postMessage({ id, result: r });
   };
 }

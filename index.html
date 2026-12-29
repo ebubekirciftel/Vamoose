@@ -113,8 +113,6 @@
       </div>
       <div class="home-mini" id="home-mini">
         <button class="mini-btn" data-act="duel"><svg><use href="#i-duel"/></svg><span>Rövanş / Meydan Oku</span></button>
-        <button class="mini-btn" data-act="creator"><svg><use href="#i-build"/></svg><span>Bölüm Yap</span></button>
-        <button class="mini-btn" data-act="mylevels"><svg><use href="#i-grid"/></svg><span>Bölümlerim</span><small id="home-my-count"></small></button>
       </div>
       <div class="card row install-card" id="home-install" hidden>
         <svg style="width:24px;height:24px;color:var(--brand);flex:none"><use href="#i-share"/></svg>
@@ -202,40 +200,7 @@
   </div>
 </section>
 
-<!-- ============ YAPICI ============ -->
-<section class="screen" id="s-creator">
-  <div class="top">
-    <button class="icon-btn" aria-label="Geri" data-act="home"><svg><use href="#i-back"/></svg></button>
-    <h1>Bölüm yap</h1>
-    <button class="icon-btn" aria-label="Geri al" id="cr-undo"><svg><use href="#i-undo"/></svg></button>
-    <button class="icon-btn" aria-label="Yinele" id="cr-redo"><svg style="transform:scaleX(-1)"><use href="#i-undo"/></svg></button>
-    <button class="icon-btn" aria-label="Test et: oyna" id="cr-play" style="background:var(--surface-2)"><svg><use href="#i-play"/></svg></button>
-  </div>
-  <div class="row" style="margin-top:var(--s2);gap:var(--s2)">
-    <button class="btn size-btn" id="cr-sizes" aria-label="Tahta boyutu" aria-haspopup="dialog"><span>12×12</span></button>
-    <button class="btn" id="cr-random" style="flex:none;padding:0 14px"><svg><use href="#i-dice"/></svg>Rastgele</button>
-  </div>
-  <div class="cr-hint" id="cr-hint" hidden role="note"></div>
-  <!-- v0.3.3: Çiz/Gez ve yakınlaştırma düğmeleri tahtanın üstünde ayrı şeritte (tahta köşesine binmez) -->
-  <div class="cr-ctl" id="cr-ctl" hidden>
-  <div class="cr-modes" role="group" aria-label="Tek parmak ne yapsın"><button id="cr-m-draw" data-m="draw" class="on" aria-pressed="true"><svg><use href="#i-pen"/></svg>Çiz</button><button id="cr-m-move" data-m="move" aria-pressed="false"><svg><use href="#i-move"/></svg>Gez</button></div>
-  <div class="cr-zoom"><button id="cr-zin" aria-label="Yakınlaştır"><svg><use href="#i-plus"/></svg></button><button id="cr-zout" aria-label="Uzaklaştır"><svg><use href="#i-minus"/></svg></button><button id="cr-zfit" aria-label="Tüm tahtayı göster"><svg><use href="#i-fit"/></svg></button></div>
-  </div>
-  <div class="board-wrap" style="margin:var(--s1) 0 var(--s2)" id="cr-wrap"><div class="zoom"><svg class="board" id="cr-board" role="img" aria-label="Düzenlenen tahta"></svg></div>
-    <canvas class="minimap" id="cr-minimap" hidden aria-label="Mini harita: dokun, o bölgeye git"></canvas>
-  </div>
-  <div class="status-slot"><div id="cr-status"></div><div class="toast info" id="cr-toast" role="status" hidden></div></div>
-  <div class="toolbar" style="margin-top:var(--s2)" role="toolbar" aria-label="Araçlar" id="cr-tools">
-    <button class="tool sel" data-t="draw"><svg><use href="#t-arrow"/></svg>Ok çiz</button>
-    <button class="tool" data-t="lock"><svg style="color:var(--k0)"><use href="#t-lock"/></svg>Kilit</button>
-    <button class="tool" data-t="key"><svg style="color:var(--k0)"><use href="#t-key"/></svg>Anahtar</button>
-    <button class="tool" data-t="mirror"><svg><use href="#t-mirror"/></svg>Ayna</button>
-    <button class="tool" data-t="erase"><svg><use href="#t-erase"/></svg>Sil</button>
-  </div>
-  <button class="btn primary block" id="cr-share" style="margin-top:var(--s3)"><svg><use href="#i-share"/></svg>Linki paylaş</button>
-</section>
-
-<!-- ============ BÖLÜMLERİM / MEYDAN OKU LİSTESİ ============ -->
+<!-- ============ MEYDAN OKU LİSTESİ ============ -->
 <section class="screen" id="s-list">
   <div class="top">
     <button class="icon-btn" aria-label="Geri" data-act="home"><svg><use href="#i-back"/></svg></button>

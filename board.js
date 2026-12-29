@@ -518,24 +518,34 @@ export class Board {
     const pts = a.cells.map(ctr);
     const headIdx = pts.length - 1;
     for (const c of rayCells) pts.push(ctr(c));
+    // v0.4.4: portal sıçraması. ex.cells giriş portalını, hemen ardından eş çıkış portalını içerir; aradaki parça çizilmez.
+    const pairOf = new Map();
+    for (const pr of ((L.dugum && L.dugum.portals) || [])) { pairOf.set(pr[0], pr[1]); pairOf.set(pr[1], pr[0]); }
+    const jump = pts.map(() => false);   // jump[i]: pts[i-1] -> pts[i] portal sıçraması
+    for (let j = 0; j + 1 < rayCells.length; j++) if (pairOf.get(rayCells[j]) === rayCells[j + 1]) jump[a.cells.length + j + 1] = true;
     let dir = a.dir;
     for (const c of rayCells) if (mir.has(c)) dir = MIR[mir.get(c)][dir];
     if (exitDir) dir = exitDir;   // Usta II: makaslarda dönen yolun son yönü
     const last = pts[pts.length - 1], [fx_, fy_] = V[dir];
     const bodyLen = (a.cells.length - 1) * S;
     pts.push([last[0] + fx_ * (bodyLen + 3 * S), last[1] + fy_ * (bodyLen + 3 * S)]);
-    const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + (jump[i] ? 0 : Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])));
     const total = cum[cum.length - 1], headD = cum[headIdx];
     const at = (d) => {                                   // yol üzerinde d uzaklığındaki nokta + yön
       d = Math.max(0, Math.min(total, d));
-      let i = 1; while (i < cum.length - 1 && cum[i] < d) i++;
+      let i = 1; while (i < cum.length - 1 && (cum[i] < d || (jump[i] && cum[i] <= d))) i++;
+      if (jump[i]) {   // sıçramanın tam üstü: çıkış portalında, sonraki parçanın yönüyle
+        let k = i + 1; while (k < pts.length - 1 && jump[k]) k++;
+        const ddx = pts[k][0] - pts[i][0], ddy = pts[k][1] - pts[i][1], mm = Math.hypot(ddx, ddy) || 1;
+        return { x: pts[i][0], y: pts[i][1], ux: ddx / mm, uy: ddy / mm, i };
+      }
       const t = (d - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1);
       const dx = pts[i][0] - pts[i - 1][0], dy = pts[i][1] - pts[i - 1][1], m = Math.hypot(dx, dy) || 1;
       return { x: pts[i - 1][0] + dx * t, y: pts[i - 1][1] + dy * t, ux: dx / m, uy: dy / m, i };
     };
     const c = this.cols[a.color % 6];
     const g = el("g", { class: "arrow exiting" }, this.topLayer);
-    const mk = (attrs) => el("polyline", { fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round", ...attrs }, g);
+    const mk = (attrs) => el("path", { fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round", ...attrs }, g);
     const night = this.night;
     const shadow = (night && !this.siyah) ? mk({ class: "fx", stroke: "#0e0f12", "stroke-width": 58, opacity: .45, transform: "translate(0,7)" }) : null;
     const body = mk({ stroke: c, "stroke-width": 56 });
@@ -556,11 +566,19 @@ export class Board {
       const e = k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k);   // yumuşak gir-çık (sürekli hız)
       const hd = headD + (total - headD) * e;
       const head = at(hd), tail = Math.max(0, hd - bodyLen);
-      const list = [at(tail)];
-      for (let i = 1; i < pts.length - 1; i++) if (cum[i] > tail && cum[i] < hd) list.push({ x: pts[i][0], y: pts[i][1] });
-      const hp = at(hd); list.push({ x: hp.x - hp.ux * 5, y: hp.y - hp.uy * 5 });
-      const str = list.map(p => p.x.toFixed(1) + "," + p.y.toFixed(1)).join(" ");
-      for (const n of [shadow, body, shine, pat]) if (n) n.setAttribute("points", str);
+      // Gövde kuyruktan kafaya: portal sıçramasında parça giriş portalında biter, yeni parça çıkış portalında başlar (arada çizgi yok).
+      const pieces = []; let cur = [at(tail)];
+      for (let i = 1; i < pts.length - 1; i++) {
+        if (jump[i]) {
+          if (cum[i] > tail && cum[i] <= hd) { cur.push({ x: pts[i - 1][0], y: pts[i - 1][1] }); pieces.push(cur); cur = [{ x: pts[i][0], y: pts[i][1] }]; }
+          continue;
+        }
+        if (cum[i] > tail && cum[i] < hd) cur.push({ x: pts[i][0], y: pts[i][1] });
+      }
+      const hp = at(hd); cur.push({ x: hp.x - hp.ux * 5, y: hp.y - hp.uy * 5 });
+      pieces.push(cur);
+      const str = pieces.map(pc => pc.map((p, q) => (q ? "L" : "M") + p.x.toFixed(1) + "," + p.y.toFixed(1)).join("")).join("");
+      for (const n of [shadow, body, shine, pat]) if (n) n.setAttribute("d", str);
       const ah = at(hd - 18), bh = at(hd + 18); let ux = ah.ux + bh.ux, uy = ah.uy + bh.uy; const um = Math.hypot(ux, uy) || 1; ux /= um; uy /= um;   // köşede kafa yumuşak döner
       const px = -uy, py = ux, tx = head.x + ux * 40, ty = head.y + uy * 40;
       void tx; void ty; void px; void py;

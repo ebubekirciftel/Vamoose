@@ -1,5 +1,5 @@
 // Vamoose v0.3.0 — uygulama: ekranlar, ilerleme, günlük, Yılan Ustası, tema, linkler, paylaşım, rapor.
-import { decodeLink, encodeResult, ERR_TR } from "./codec.js";
+import { decodeLink, encodeResult, ERR_TR, encodeLevel, b64urlEncode } from "./codec.js";
 import { colorize } from "./generator.js";
 import { decodePack } from "./pack.js";
 import { dayNumber, weekdayOf, dateOf } from "./daily.js";
@@ -10,12 +10,13 @@ import { CONFIG, UNLOCK_ALL } from "./config.js";
 import { LANGS, LANG, curLang, startI18n, tx } from "./i18n.js";
 import { store, codeHash } from "./store.js";
 import { Game, starsFor } from "./game.js";
-import { Creator, levelCode } from "./creator.js";
 import { loadBank, pickBoard } from "./bank.js";
 import { Board } from "./board.js";
 import { PRESETS, fmtTime, baseUrl, dailyCard, shareText, copyText, softBreak } from "./share.js";
 
 const $ = (id) => document.getElementById(id);
+// v0.4.4: Bölüm Yap kaldırıldı; gelen özel bölüm / meydan okuma linkleri için kod üretimi burada.
+const levelCode = (level, name) => b64urlEncode(encodeLevel(level, { name: name || "" }));
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const BOOK_N = 50;         // Kitap 1 "İlk Kıvrım" (v0.4.3: en iyi 50 bölüm)
 const TUT_N = 3;           // Kitap I öğretici bölüm sayısı (v0.4.3: 5 -> 3)
@@ -81,7 +82,6 @@ class App {
   constructor() {
     this.screen = null;
     this.game = new Game(this);
-    this.creator = new Creator(this);
     this.applySettings();
     // "Telefonla aynı": telefonun koyu/açık ayarı değişince anında uygula
     this._mq = matchMedia("(prefers-color-scheme: dark)");
@@ -215,7 +215,6 @@ class App {
   isScreen(s) { return this.screen === s; }
   show(name) {
     if (this.screen === "game" && name !== "game") this.game.stop();
-    if (this.screen === "creator" && name !== "creator") this.creator.close();
     this.screen = name;
     $("about").hidden = true;
     document.querySelectorAll(".screen").forEach(s => s.classList.toggle("on", s.id === "s-" + name));
@@ -240,13 +239,12 @@ class App {
   }
   parentScreen() {
     if (this.screen === "book" && this.bookFromSeries) return "series:" + this.bookFromSeries;
-    if (this.screen === "game") { const m = this.game.spec && this.game.spec.mode; return m === "test" ? "creator" : m === "book" ? "book" : m === "dugum" ? "dugum" : m === "expert" ? "expert" : m === "usta2" ? "usta2" : m === "efsane" ? "efsane" : "home"; }
+    if (this.screen === "game") { const m = this.game.spec && this.game.spec.mode; return m === "book" ? "book" : m === "dugum" ? "dugum" : m === "expert" ? "expert" : m === "usta2" ? "usta2" : m === "efsane" ? "efsane" : "home"; }
     return "home";
   }
   goParent() {
     const p = this.parentScreen();
-    if (p === "creator") this.openCreator();
-    else if (p === "book") { this.renderBook("book"); this.show("book"); }
+    if (p === "book") { this.renderBook("book"); this.show("book"); }
     else if (p === "dugum") { this.renderBook("dugum"); this.show("book"); }
     else if (p === "expert") { this.renderBook("expert"); this.show("book"); }
     else if (p === "usta2") { this.renderBook("usta2"); this.show("book"); }
@@ -286,9 +284,7 @@ class App {
       case "soon": this.toast("Yakında", 1600); break;
       case "continue": this.playBook(Math.min(BOOK_N, store.get("save").maxLevel + 1)); break;
       case "daily": this.openDaily(); break;
-      case "creator": store.update("stats", s => { s.creatorOpens++; }); this.openCreator(); break;
       case "duel": this.renderDuel(); this.show("list"); break;
-      case "mylevels": this.renderMine(); this.show("list"); break;
       case "leave-game": if (this.isMidLevel()) this.confirmLeave(); else this.goParent(); break;
       case "close-sheet": this.closeSheet(); break;
       case "install": this.installNow(); break;
@@ -320,7 +316,6 @@ class App {
     if (was !== (root.dataset.theme || "normal")) {
       // açık tahtaları yeni renklerle yeniden çiz
       if (this.game && this.game.board && this.game.S) { this.game.board.build(this.game.S); if (this.game.hintId != null && this.game.S.alive[this.game.hintId]) this.game.board.setHint(this.game.hintId, this.game.S); this.game.drawMinimap(); }
-      if (this.creator && this.creator.board && this.screen === "creator") this.creator.render();
     }
   }
   applySettings() {
@@ -360,8 +355,6 @@ class App {
       const cls = r ? (r.mistakes === 0 ? "done perfect" : "done") : k < dn ? "miss" : "";
       return `<span class="${cls}${k === dn ? " today" : ""}" title="${fmtDate(k)}">${d}</span>`;
     }).join("");
-    const mine = store.get("custom");
-    $("home-my-count").textContent = mine.length ? `${mine.length} bölüm` : "Henüz yok";
     $("home-hints").textContent = save.hints;
     this.renderLogoHint();
   }
@@ -533,7 +526,6 @@ class App {
   statKey(spec) { return spec.mode === "efsane" ? "E1_" + spec.n : spec.mode === "book" ? "B" + spec.n : spec.mode === "dugum" ? "K2_" + spec.n : spec.mode === "usta2" ? "U2_" + spec.n : spec.mode === "expert" ? "X" + spec.n : spec.mode.startsWith("daily") ? "D" + spec.pn : spec.mode === "test" ? "T" : "L"; }
   onWin(spec, res) {
     let prev = null, isRecord = false;
-    if (spec.mode === "test") { this.openCreator(); this.creator.toast("Çözdün! Şimdi paylaşabilirsin."); return; }
     this.levelStat(this.statKey(spec), x => { x.w++; x.t = res.sec; x.s = x.s ? Math.min(x.s, res.sec) : res.sec; x.h += res.heartsSpent; x.hi += res.hints; x.u += res.undos; x.m += res.mistakes; });
     if (spec.mode === "daily") {
       // günlük: kaybetmek yok, puan = hata sayısı. Yalnızca ilk bitiş kaydedilir. Deneme günü ipucu/seri vermez.
@@ -627,71 +619,6 @@ class App {
     $("c-home").onclick = () => this.show("home");
   }
 
-  // ---------- yapıcı ----------
-  openCreator(level) { this.show("creator"); this.creator.open(level); }
-  playTest(level) {
-    this.game.start({ mode: "test", ref: "T", level: colorize(level), title: "Test: bölümün", resume: false });
-    this.show("game");
-  }
-  openCreatorShare(level, status) {
-    let sel = 0;
-    const draftName = store.get("save").lastTitle || "";
-    this.openSheet(`<div class="sheet-h"><div class="h2">Linki paylaş</div><button class="icon-btn" aria-label="Kapat" data-act="close-sheet"><svg><use href="#i-close"/></svg></button></div>
-      <label class="small muted" for="sh-name">Bölüm adı (isteğe bağlı, en fazla 20 harf)</label>
-      <input class="field" id="sh-name" maxlength="20" autocomplete="off" placeholder="Örn. Çılgın Şerit">
-      <div class="eyebrow">Mesajı seç</div>
-      <div class="presets" id="sh-presets"></div>
-      <div class="sharecard" id="sh-card"></div>
-      <button class="btn primary block" id="sh-go"><svg><use href="#i-share"/></svg>Paylaş ve kaydet</button>`);
-    const nameEl = $("sh-name"); nameEl.value = draftName;
-    const text = () => {
-      const nm = nameEl.value.trim();
-      const code = levelCode(level, nm);
-      return { code, nm, t: `${PRESETS[sel]}\nVamoose · ${nm ? "“" + nm + "” · " : ""}${level.arrows.length} ok · ${status.difficulty ? status.difficulty.label : ""}\n${baseUrl()}#L=${code}` };
-    };
-    // uzun link (büyük tahta: ~1500 karakter): kartta kısaltılmış gösterilir, "Paylaş" tam metni gönderir
-    const upd = () => {
-      const x = text();
-      let shown = x.t;
-      if (x.code.length > 300) shown = x.t.replace(x.code, x.code.slice(0, 24) + "…" + x.code.slice(-6)) + `\n(tam link ${x.code.length + baseUrl().length + 3} karakter; Paylaş tamamını gönderir)`;
-      $("sh-card").textContent = softBreak(shown);
-    };
-    $("sh-presets").innerHTML = PRESETS.map((p, i) => `<button class="preset${i === 0 ? " sel" : ""}" role="radio" aria-checked="${i === 0}" data-i="${i}">${esc(p)}</button>`).join("");
-    $("sh-presets").onclick = (e) => { const b = e.target.closest(".preset"); if (!b) return; sel = +b.dataset.i; $("sh-presets").querySelectorAll(".preset").forEach((q, i) => { q.classList.toggle("sel", i === sel); q.setAttribute("aria-checked", i === sel); }); upd(); };
-    nameEl.oninput = upd; upd();
-    $("sh-go").onclick = () => {
-      const { code, nm, t } = text();
-      const list = store.get("custom");
-      const ex = list.findIndex(x => x.payload === code);
-      if (ex < 0) {
-        if (list.length >= 50) { this.toast("Koleksiyon dolu (50). Bölümlerim’den birini sil."); }
-        else { list.unshift({ id: Date.now().toString(36), payload: code, title: nm, w: level.w, h: level.h, n: level.arrows.length, diff: status.difficulty ? status.difficulty.label : "", createdAt: Date.now(), shares: 1 }); store.set("custom", list); }
-      }
-      store.update("stats", s => { s.creatorShares++; });
-      this.share(t);
-    };
-  }
-  renderMine() {
-    $("list-title").textContent = "Bölümlerim";
-    const list = store.get("custom");
-    $("list-sub").textContent = list.length ? `${list.length} / 50 bölüm · yalnızca bu telefonda` : "Yaptığın ve paylaştığın bölümler burada durur.";
-    const body = $("list-body");
-    if (!list.length) { body.innerHTML = `<button class="btn primary block" data-act="creator"><svg><use href="#i-build"/></svg>İlk bölümünü yap</button>`; return; }
-    body.innerHTML = list.map((x, i) => `<div class="item"><div class="row"><b style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(x.title || "Adsız bölüm")}</b><span class="chip">${x.w}×${x.h} · ${x.n} ok</span></div>
-      <div class="row"><button class="btn primary" data-i="${i}" data-a="play"><svg><use href="#i-play"/></svg>Oyna</button><button class="btn" data-i="${i}" data-a="share"><svg><use href="#i-share"/></svg>Paylaş</button><button class="btn" data-i="${i}" data-a="edit"><svg><use href="#i-build"/></svg>Düzenle</button><button class="btn ghost" data-i="${i}" data-a="del" aria-label="Sil"><svg><use href="#i-trash"/></svg></button></div></div>`).join("");
-    body.onclick = (e) => {
-      const b = e.target.closest("[data-a]"); if (!b) return;
-      const x = list[+b.dataset.i]; const L = decodeCode(x.payload);
-      if (!L) { this.toast("Bu kayıt bozuk"); return; }
-      if (b.dataset.a === "play") this.playCustom(L, x.payload, x.title);
-      if (b.dataset.a === "edit") this.openCreator(L);
-      if (b.dataset.a === "share") this.share(`${PRESETS[0]}\nVamoose · ${x.title ? "“" + x.title + "” · " : ""}${x.n} ok\n${baseUrl()}#L=${x.payload}`);
-      if (b.dataset.a === "del") {
-        if (b.dataset.sure) { list.splice(+b.dataset.i, 1); store.set("custom", list); this.renderMine(); }
-        else { b.dataset.sure = 1; b.innerHTML = "Emin misin?"; }
-      }
-    };
-  }
   playCustom(L, code, title, extra = {}) {
     this.game.start({ mode: "custom", ref: "L" + codeHash(code), hash: codeHash(code), code, level: L, title: title ? `“${title}”` : "Arkadaş bölümü", ...extra });
     this.show("game");
@@ -715,7 +642,7 @@ class App {
       items.push({ t: `Yılan Ustası ${n}`, ref: "X=" + n, r: { sec: l.sec, misses: l.misses, undos: l.undos, hints: l.hints }, stars: r.stars });
     }
     const body = $("list-body");
-    if (!items.length) { body.innerHTML = `<p class="muted">Önce bir bölüm bitir. Ya da kendi bölümünü yap.</p><button class="btn primary block" data-act="continue">Kitaba başla</button><button class="btn block" data-act="creator"><svg><use href="#i-build"/></svg>Bölüm yap</button>`; return; }
+    if (!items.length) { body.innerHTML = `<p class="muted">Önce bir bölüm bitir.</p><button class="btn primary block" data-act="continue">Kitaba başla</button>`; return; }
     body.innerHTML = items.map((x, i) => `<div class="item"><div class="row"><b style="flex:1">${esc(x.t)}</b>${x.stars ? `<span class="cap" style="color:var(--brand)">${"★".repeat(x.stars)}${"☆".repeat(3 - x.stars)}</span>` : ""}</div><div class="row"><span class="small muted" style="flex:1">Son oyunun: ${x.r.misses} hata · ${fmtTime(x.r.sec)}</span><button class="btn primary" data-i="${i}"><svg><use href="#i-share"/></svg>Gönder</button></div></div>`).join("");
     body.onclick = (e) => {
       const b = e.target.closest("button[data-i]"); if (!b) return;
@@ -743,7 +670,6 @@ class App {
     const pick = bank ? pickBoard(bank, "Kolay", rnd, 12) : null;
     if (!pick || !pick.level) {
       this.show("home");
-      this.openCreator();
       this.toast("Bu eski küçük boyutlu link artık 12×12 olarak açılıyor. Bölüm bankası yüklenemedi, bağlantını kontrol et.", 4200);
       return true;
     }
@@ -927,7 +853,6 @@ class App {
     lines.push(`Günlük: seri ${this.streakNow()} · en iyi ${daily.best} · biten ${Object.keys(daily.results).length}`);
     for (const [d, r] of dres) lines.push(`  gün ${d}: ${r.mistakes} hata · ${r.sec} sn · ${r.hints} ipucu${r.practice ? " · deneme" : ""}`);
     lines.push(`Paylaşım: ${st.shares} · açılan meydan okuma: ${st.challengesOpened} · bozuk link: ${st.linksBroken}`);
-    lines.push(`Bölüm yap: ${st.creatorOpens} açılış · ${st.creatorShares} paylaşım · ${st.randomFills} rastgele · kayıtlı ${store.get("custom").length}`);
     lines.push(`Kurulum: ana ekrandan açık ${this.isStandalone() ? "evet" : "hayır"} · daha önce ana ekrandan ${st.standaloneSeen ? "evet" : "hayır"} · yüklendi ${ins.installed ? "evet" : "hayır"} · öneri kapatıldı ${ins.dismissed ? "evet" : "hayır"}`);
     lines.push(`Ayarlar: ses ${set.sound ? "açık" : "kapalı"} · titreşim ${set.haptics ? "açık" : "kapalı"} · renk körü ${set.colorblind ? "açık" : "kapalı"} · hareket azalt ${set.reduceMotion ? "açık" : "kapalı"}`);
     lines.push(`Cihaz: ${screen.width}×${screen.height} @${devicePixelRatio} · ${innerWidth}×${innerHeight} · ${navigator.language} · ${navigator.userAgent}`);
